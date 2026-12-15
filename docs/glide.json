@@ -1,0 +1,120 @@
+{
+  "model": "PKX110",
+  "ios": "27.2",
+  "build": "24B119",
+  "profile": "glide",
+  "started": "2026-12-15T21:22:40+08:00",
+  "planned_seconds": 300,
+  "base_checks": true,
+  "return_timer_seen": true,
+  "stable_ui_300s": true,
+  "ui_restarts": {
+    "SpringBoard": 0,
+    "backboardd": 0
+  },
+  "ui_totals": {
+    "sb": 1,
+    "bb": 1,
+    "exits": 0,
+    "metal_errors": 0,
+    "dropped": 0,
+    "home": 7
+  },
+  "backup_verified": true,
+  "dsu_enabled": false,
+  "dsu": {
+    "reads": 80853,
+    "errors": 0,
+    "bytes": 1875959808,
+    "writes": 0
+  },
+  "unverified_blocks": 1,
+  "omission_before_reset": false,
+  "display": {
+    "shown": 1438,
+    "native": 1434,
+    "lost": 0
+  },
+  "gpu": {
+    "desktop_hardware_rendering_verified": true,
+    "system_device_readback_verified": true,
+    "native_compositor_verified": true,
+    "native_link_span_us": 234381008,
+    "frames_during_home_observations": [
+      727,
+      728,
+      735,
+      923,
+      1120
+    ],
+    "glass_on_display_during_home": [
+      727,
+      728,
+      735,
+      923,
+      1120
+    ],
+    "final_hfi_interrupts": 4456
+  },
+  "bgra": [
+    {
+      "pass_number": 1,
+      "pixels": 3210240,
+      "covered": 1258117,
+      "wrong": 0
+    },
+    {
+      "pass_number": 2,
+      "pixels": 3210240,
+      "covered": 2292409,
+      "wrong": 0
+    }
+  ],
+  "texture": {
+    "pixels": 2048,
+    "blended": 644,
+    "wrong": 0,
+    "max_error": 0
+  },
+  "srgb": {
+    "pixels": 2048,
+    "wrong": 0,
+    "max_error": 0,
+    "expected": [
+      50,
+      236,
+      205,
+      248
+    ],
+    "actual": [
+      50,
+      236,
+      205,
+      248
+    ]
+  },
+  "peak_clock_vote_mhz": 525,
+  "framebuffer_intervals": {
+    "drag": {
+      "n": 91,
+      "total_us": 11833199,
+      "max_us": 515777,
+      "at_least_25ms": 91,
+      "at_least_50ms": 57,
+      "gpu_wait_us": 12381,
+      "copy_us": 867,
+      "framebuffer_fps": 7.69
+    },
+    "release": {
+      "n": 10,
+      "total_us": 350675,
+      "max_us": 86400,
+      "at_least_25ms": 10,
+      "at_least_50ms": 1,
+      "gpu_wait_us": 14282,
+      "copy_us": 877,
+      "framebuffer_fps": 28.52
+    }
+  },
+  "blur_verified": null
+}

@@ -1,0 +1,1848 @@
+diff --git a/arch/arm64/boot/loader.c b/arch/arm64/boot/loader.c
+--- a/arch/arm64/boot/loader.c
++++ b/arch/arm64/boot/loader.c
+@@ -10,6 +10,9 @@
+  *   - exits boot services, turns the MMU off and jumps to the kernel entry
+  */
+ #include "efi.h"
++#ifdef HAKIOS_PAGANI_ONLY
++#include "src/pagani.h"
++#endif
+ /* who Darwin shall think we are: from the iPhone's own device tree (mkidentity.py). LOADER_IDENTITY (build.sh) names
+  * another such header, for a Darwin whose files are another iPhone's */
+ #ifdef LOADER_IDENTITY
+@@ -77,16 +80,39 @@
+ 	    READ_SYSREG(ID_AA64MMFR0_EL1), READ_SYSREG(CNTFRQ_EL0), (uint64_t)(uintptr_t)&__ImageBase);
+ 
+ 	PLAT = &platform_qemu_virt;
++#ifdef HAKIOS_PAGANI_ONLY
++	/* A dedicated build must never fall back to another phone or QEMU. */
++	if (EFI_ERROR(BS->locate_protocol(&gop_guid, NULL, (void **)&GOP)) || !GOP ||
++	    !GOP->mode || !GOP->mode->info ||
++	    !pagani_screen(GOP->mode->fb_base, GOP->mode->info->width, GOP->mode->info->height,
++	        GOP->mode->info->pixels_per_scanline, GOP->mode->fb_size) ||
++	    pagani_cpu_index(READ_SYSREG(MPIDR_EL1) & 0xffffff) < 0) {
++		return EFI_ERROR_BIT | 3;
++	}
++	PLAT = &platform_pagani;
++	SCREEN.base = GOP->mode->fb_base;
++	SCREEN.width = GOP->mode->info->width;
++	SCREEN.height = GOP->mode->info->height;
++	SCREEN.stride = GOP->mode->info->pixels_per_scanline * 4;
++#else
+ 	if (EFI_ERROR(BS->locate_protocol(&gop_guid, NULL, (void **)&GOP)) || GOP->mode == NULL ||
+ 	    GOP->mode->info == NULL || GOP->mode->fb_base == 0) {
+ 		GOP = NULL;                     /* no display (QEMU without -device ramfb) */
++#ifdef HAKIOS_QEMU_RAMFB
++		/* OpenDuet has no GOP until the virtual display is configured.
++		 * Only a dedicated QEMU build may touch virt's fw_cfg registers. */
++		ramfb_phone_screen();
++		print("QEMU ramfb %d x %d at %x\n", (uint64_t)SCREEN.width,
++		    (uint64_t)SCREEN.height, SCREEN.base);
++		if (!SCREEN.base) return EFI_ERROR_BIT | 3;
++#endif
+ 	} else {
+ 		SCREEN.base = GOP->mode->fb_base;
+ 		SCREEN.width = GOP->mode->info->width;
+ 		SCREEN.height = GOP->mode->info->height;
+ 		SCREEN.stride = GOP->mode->info->pixels_per_scanline * 4;
+ 		for (unsigned i = 0; i < sizeof(platforms) / sizeof(platforms[0]); i++)
+-			if (platforms[i]->fb_base == SCREEN.base)
++			if (platforms[i]->fb_base == SCREEN.base && !str_eq(platforms[i]->name, "pagani"))
+ 				PLAT = platforms[i];
+ 		/* Only QEMU maps fw_cfg at 0x09020000. A real phone with an
+ 		 * unrecognized GOP base still has a usable firmware framebuffer;
+@@ -97,10 +123,14 @@
+ 			print("display: unknown framebuffer; keeping the firmware mode\n");
+ 		print("display %d x %d at %x\n", (uint64_t)SCREEN.width, (uint64_t)SCREEN.height, SCREEN.base);
+ 	}
++#endif
+ 	print("platform %s\n", PLAT->name);
+ 
+ 	install_exception_hook();
+ 	wdt_arm();
++#ifdef HAKIOS_PAGANI_ONLY
++	if (!wdt_armed) reboot();
++#endif
+ 
+ 	int have_payload = parse_payload(&pi, 0);
+ 	/* ABL/U-Boot may start the loader without an XNUP payload. That is a
+@@ -108,6 +138,9 @@
+ 	 * phone: bring up the same fastboot channel used by --usb payloads so the
+ 	 * host can send a payload and run it. */
+ 	if (!have_payload) {
++#ifdef HAKIOS_PAGANI_ONLY
++		reboot();
++#endif
+ 		print("no XNUP payload; entering USB recovery\n");
+ 	}
+ 	if ((!have_payload || pi.usb_mode) && usb_start()) {
+diff --git a/arch/arm64/boot/src/console.c b/arch/arm64/boot/src/console.c
+--- a/arch/arm64/boot/src/console.c
++++ b/arch/arm64/boot/src/console.c
+@@ -37,7 +37,11 @@
+ 	console_attribute(EFI_TEXT_ATTRIBUTE(EFI_TEXT_LIGHTCYAN, EFI_TEXT_BLACK));
+ 	print("+--------------------------------------------------+\n");
+ 	console_attribute(EFI_TEXT_ATTRIBUTE(EFI_TEXT_LIGHTGRAY, EFI_TEXT_BLACK));
++#ifdef HAKIOS_PAGANI_ONLY
++	print("  Open XNU boot environment  /  OnePlus 13T PKX110\n\n");
++#else
+ 	print("  Open XNU boot environment  /  POCO X5 Pro\n\n");
++#endif
+ }
+ 
+ static void
+diff --git a/arch/arm64/boot/src/dsu.c b/arch/arm64/boot/src/dsu.c
+--- a/arch/arm64/boot/src/dsu.c
++++ b/arch/arm64/boot/src/dsu.c
+@@ -30,6 +30,13 @@
+ 	uint64_t want, got = 0, t0;
+ 	uint8_t *dest;
+ 
++#ifdef HAKIOS_PAGANI_ONLY
++	if (starts_with(cmd, "oem dsu patch")) {
++		dsu_patch_data = NULL;
++		fb_reply("FAIL", "pagani: read-only DSU");
++		return;
++	}
++#endif
+ 	log_len = 0;
+ 	/*
+ 	 * (the storage only through UEFI's own transfer list, as the block service and the log's writer use it: a read
+diff --git a/arch/arm64/boot/src/dsu_place.c b/arch/arm64/boot/src/dsu_place.c
+--- a/arch/arm64/boot/src/dsu_place.c
++++ b/arch/arm64/boot/src/dsu_place.c
+@@ -14,6 +14,10 @@
+ 	}
+ 	bs = meta->media->block_size;
+ 	meta_bytes = (meta->media->last_block + 1) * bs;
++#ifdef HAKIOS_PAGANI_DSU_TEST
++	if (bs != 4096 || meta_bytes != 67108864 || data->media->block_size != 4096 ||
++	    data->media->last_block + 1 != 961325176ULL/8) return 0;
++#endif
+ 	for (uint64_t at = 0; at < meta_bytes; at += chunk - 64 * 1024) {
+ 		uint64_t n = meta_bytes - at < chunk ? meta_bytes - at : chunk;
+ 
+@@ -24,6 +28,11 @@
+ 		}
+ 		/* only blocks in the first part of the window start a copy: the last 64 KB are read again next time */
+ 		for (uint64_t b = 0; b + 4096 <= n && (b < chunk - 64 * 1024 || at + n == meta_bytes); b += 4096) {
++#ifdef HAKIOS_PAGANI_DSU_TEST
++			/* Match only this installation's complete, host-verified metadata.
++			 * Reject stale filesystem copies with different extents. */
++			if (n-b < sizeof(pagani_lp) || memcmp(ufs_buffer+b, pagani_lp, sizeof(pagani_lp))) continue;
++#endif
+ 			if (*(const uint32_t *)(ufs_buffer + b) != LP_GEOMETRY_MAGIC ||
+ 			    !dsu_parse(ufs_buffer + b, n - b, (data->media->last_block + 1) * data->media->block_size / 512)) {
+ 				continue;
+@@ -44,6 +53,18 @@
+ 		print("dsu: no lp_metadata with a system_gsi in the metadata partition\n");
+ 		return 0;
+ 	}
++#ifdef HAKIOS_PAGANI_DSU_TEST
++	if (dsu_extents != 1 || dsu_bytes != 4981485568ULL || dsu_extent[0].sector != PAGANI_FIRST_SECTOR)
++		return 0;
++	for (unsigned i = 0; i < 3; ++i) {
++		if (EFI_ERROR(dsu_read(data, pagani_sample[i] * 4096ULL, 4096, ufs_buffer)) ||
++		    ufs_fnv(0xcbf29ce484222325ULL, ufs_buffer, 4096) != pagani_sample_hash[i]) {
++			print("pagani: APFS sample %d failed\n", (uint64_t)i);
++			return 0;
++		}
++	}
++	print("pagani: matched DSU metadata and three APFS blocks\n");
++#endif
+ 	*userdata_out = data;
+ 	return 1;
+ }
+diff --git a/arch/arm64/boot/src/dsu_write.c b/arch/arm64/boot/src/dsu_write.c
+--- a/arch/arm64/boot/src/dsu_write.c
++++ b/arch/arm64/boot/src/dsu_write.c
+@@ -9,6 +9,9 @@
+ static int
+ dsu_write(efi_block_io *data, uint64_t offset, const uint8_t *src, uint64_t n)
+ {
++#ifdef HAKIOS_PAGANI_ONLY
++	return 0;
++#else
+ 	uint64_t bs = data->media->block_size, image_at = 0;
+ 
+ 	if (bs == 0 || offset % bs || n % bs || offset > dsu_bytes || n > dsu_bytes - offset) {
+@@ -72,4 +75,5 @@
+ 		image_at += len;
+ 	}
+ 	return n == 0;
++#endif
+ }
+diff --git a/arch/arm64/boot/src/logstore.c b/arch/arm64/boot/src/logstore.c
+--- a/arch/arm64/boot/src/logstore.c
++++ b/arch/arm64/boot/src/logstore.c
+@@ -103,9 +103,338 @@
+ static void hc_print_state(const char *when);
+ static void hc_take_back(const char *when);
+ 
++static int
++line_has(const char *line, uint64_t length, const char *text)
++{
++	size_t n = str_len(text);
++
++	if (n == 0 || n > length) {
++		return 0;
++	}
++	for (uint64_t i = 0; i + n <= length; i++) {
++		if (memcmp(line + i, text, n) == 0) {
++			return 1;
++		}
++	}
++	return 0;
++}
++
++#ifdef HAKIOS_PAGANI_GX_CLIENTS
++/* Independent byte budgets preserve ordering while reserving space for a
++ * late readback, even when a client is continuously presenting frames. */
++static int
++gx_log_class(const char *s, uint64_t n)
++{
++#define HAS(t) line_has(s,n,t)
++#ifdef HAKIOS_PAGANI_HOME
++#ifdef HAKIOS_PAGANI_TEXTURE
++#ifdef HAKIOS_PAGANI_PACE
++#ifdef HAKIOS_PAGANI_BLUR
++	if (HAS("PKX-FX ")) return 21;
++	if (HAS("PKX-CHART ") || HAS("PKX-CARD ") || HAS("PKX-BAND ")) return 22;
++#endif
++	if (HAS("PKX-PERF ")) return 16;
++	if (HAS("PKX-VIEWS ")) return 17;
++	if (HAS("PAGANI-HID button ")) return 18;
++	if (HAS("pagani: USB report") || HAS("pagani: USB monitor")) return 19;
++	if (HAS("exec: abort by audiomxd[") || HAS("hakios: audio: the speaker") ||
++	    HAS("hakios: audio: playing")) return 20;
++	if (HAS("A830 GPU CP initialization") || HAS("A830 OOB ack=") ||
++	    HAS("stage0dsu: the system volume") || HAS("A830 status step=23")) return -1;
++#endif
++	if (HAS("PAGANI-UI ")) return 15;
++	if (HAS("A830 14: secure translation 3a ready:")) return -1;
++	if (HAS("A830 GPU CP wrote") || HAS("A830 starting step=23")) return -1;
++	if (HAS("A830 Metal ") && !HAS(" pkx_draw ") && !HAS(" SpringBoard ") &&
++	    !HAS(" backboardd ")) return -1;
++#endif
++	if (HAS("PAGANI-HOME ")) return 10;
++	if (HAS("PKX-EXIT ") || HAS("exec: SpringBoard[") || HAS("exec: backboardd[") ||
++	    HAS("exec: Setup[")) return 13;
++	if (HAS("PAGANI-HID keys polls=") || HAS("S3910 synthetic end")) return 12;
++	if (HAS("PAGANI-HID type=1 ") || HAS("PAGANI-HID type=3 ")) return 14;
++	if (HAS("pagani: A830 display ")) return 6;
++	if (HAS("A830 step=") && HAS(" passed") && !HAS("step=22 ") && !HAS("step=23 ")) return -1;
++	if (HAS("A830 ") && !HAS("client=pkx_draw ") && (HAS("A830 submit ") ||
++	    HAS("A830 done ") || HAS(" submissions in ") || HAS(" waits of "))) return -1;
++#endif
++	if (HAS("pagani: A830 ")) {
++		if (HAS("A830 draw ") || HAS("Metal pkx_draw ") || HAS("client=pkx_draw ")) return 0;
++		if (HAS("A830 final HFI") || HAS("A830 reset retained") || HAS("A830 CM3 stopped") ||
++		    HAS("A830 GMU translation")) return 6;
++		if (HAS("A830 failed step") ||
++		    HAS(" timed out") || HAS(" failed") || HAS(" faulted")) return 1;
++		if (HAS("A830 present ")) return 7;
++		if (HAS("A830 render ")) return 11;
++		if (HAS("A830 submit ") || HAS("A830 done ") ||
++		    HAS("A830 Metal ") || HAS("A830 accelerator ") || HAS("A830 frame dropped") ||
++		    HAS(" submissions in ") || HAS(" waits of ")) return 2;
++		if ((HAS("A830 step=") && HAS(" passed")) || HAS("A830 starting step=23") ||
++		    HAS("A830 HWSCHED acknowledged=") || HAS("A830 OOB ack=") ||
++		    HAS("A830 GPU CP initialization acknowledged") || HAS("A830 zap: PAS") ||
++		    HAS("A830 GPU CP wrote") || HAS("A830 context 1 pass ") ||
++		    HAS("A830 AnnibaleGPU registered") || HAS("A830 status step=23 ") ||
++		    HAS("A830 completed=") || HAS("A830 ready for iOS") ||
++		    HAS("DCVS acknowledged speed=")) return 3;
++		return -1;
++	}
++	if (HAS("pkx_draw[") || HAS("panic(cpu") || HAS("panic:") || HAS("TSENS early") ||
++	    HAS("gauge early") || HAS("hakios: crash SpringBoard[") ||
++	    HAS("hakios: crash backboardd[") || HAS("hakios: crash Setup[") ||
++	    HAS("abort by SpringBoard[") || HAS("abort by backboardd[")) return 1;
++	if (HAS("SpringBoard: uncaught") || HAS("SpringBoard: thrown from") ||
++	    HAS("backboardd: uncaught") || HAS("backboardd: thrown from") ||
++	    HAS("MTLReportFailure") || HAS("MTLDebugAssert") || HAS("Metal API Validation") ||
++	    HAS("Assertion failed") || HAS("unrecognized selector") || HAS("no drawable (") ||
++	    HAS("unsupported rotated IOSurface") || HAS("BUG IN CLIENT OF METAL") ||
++	    HAS("PAGANI-MTL ") || HAS("failed assertion")) return 9;
++	if (HAS("stage0dsu:") || HAS(" checks, ") || HAS("hakios: caenv:")) return 3;
++	if (HAS("PAGANI-UI") && !HAS("zh glyphs=") && !HAS("zh-Hans y=")) return 10;
++	if (HAS("PAGANI-UI") || (HAS("PAGANI-APP") && (HAS(" loaded ") || HAS(" main-queue "))) ||
++	    HAS("S3910 language") || HAS("S3910 synthetic end") || HAS("PAGANI-HID type=1 ") ||
++	    HAS("PAGANI-HID type=3 ")) return 4;
++	if (HAS("TSENS sample ") || HAS("gauge pass=") || HAS("S3910 alive ")) return 5;
++	return -1;
++#undef HAS
++}
++#endif
++
+ static void
+ write_logs(const char *klog, uint64_t klog_len)
+ {
++#ifdef HAKIOS_PAGANI_ONLY
++	compose_logs(klog, klog_len);
++	/* ConOut is the guarded ramoops sink in the matching OpenDuet build.
++	 * Limit the return log so the end survives even after a long run. */
++	if (klog && ST->con_out && ST->con_out->output_string) {
++		print("\n== PAGANI XNU LOG ==\n");
++#ifdef HAKIOS_PAGANI_DSU_TEST
++		/* Keep early mount output, service milestones and errors within
++		 * the 34 KiB protected reboot log. Never stream a whole system log. */
++		uint64_t kept = 0;
++#ifdef HAKIOS_PAGANI_GX_CLIENTS
++#ifdef HAKIOS_PAGANI_HOME
++#ifdef HAKIOS_PAGANI_TEXTURE
++#ifdef HAKIOS_PAGANI_PACE
++#ifdef HAKIOS_PAGANI_BLUR
++		unsigned remaining[] = {2850,285,238,1370,815,106,370,1250,130,196,710,1160,0,230,0,340,735,0,0,0,0,1140,1050};
++#else
++		unsigned remaining[] = {2840,290,265,1425,840,145,370,1500,310,240,710,1420,315,235,75,345,735,186,265,335,149};
++#endif
++#else
++		unsigned remaining[] = {2700,440,350,1610,885,305,380,1550,1090,340,710,1520,315,340,95,465};
++#endif
++#else
++		unsigned remaining[] = {2200,610,550,1770,980,400,455,1580,1150,405,850,1260,400,500,160};
++#endif
++		unsigned exits=0, errors=0, dropped=0, home=0, sb_load=0, bb_load=0;
++#else
++		unsigned remaining[] = {2670,580,1180,2260,1050,520,320,1000,1440,550,1010,810};
++#endif
++		unsigned sb_crashes=0, bb_crashes=0, setup_crashes=0, trace=0, first=0;
++		uint64_t journal_first=0, journal_last=0;
++		unsigned journal_begin=0, journal_end=0, journal_overflow=0, panic_seen=0;
++#else
++		unsigned threads=0;
++#endif
++#ifdef HAKIOS_PAGANI_ENDURANCE
++#ifndef HAKIOS_PAGANI_GX_CLIENTS
++		unsigned fault_frames=0;
++#endif
++		unsigned safety_faults=0;
++#ifdef HAKIOS_PAGANI_AUDIO
++		/* Scan the entire retained ring even if the bounded text excerpt fills.
++		 * Never copy audio contents, packet bodies, device names or addresses. */
++		unsigned hal=0,playing=0,mixer=0,bt_audio=0,usb_audio=0,alerts=0,failures=0;
++#ifndef HAKIOS_PAGANI_GX_CLIENTS
++		unsigned mixer_trace=0,abort_line=0;
++#endif
++		for (uint64_t off=0; off<klog_len;) {
++			uint64_t begin=off;
++			while (off<klog_len && klog[off++]!='\n') {}
++			const char *s=klog+begin;
++			uint64_t len=off-begin;
++#ifdef HAKIOS_PAGANI_GX_CLIENTS
++			if (line_has(s,len,"PKX JOURNAL BEGIN")) { journal_first=off; ++journal_begin; }
++			if (line_has(s,len,"PKX JOURNAL END")) { journal_last=begin; ++journal_end; }
++			if (line_has(s,len,"PKX JOURNAL FULL")) ++journal_overflow;
++			if (line_has(s,len,"panic(cpu ") || line_has(s,len,"panic:")) ++panic_seen;
++#endif
++			hal+=line_has(s,len,"hakios: audio: the speaker is with the HAL");
++			playing+=line_has(s,len,"hakios: audio: playing");
++			mixer+=line_has(s,len,"/usr/libexec/audiomxd") && !line_has(s,len,".plist");
++			bt_audio+=line_has(s,len,"/usr/sbin/bluetoothaudiod") && !line_has(s,len,".plist");
++			usb_audio+=line_has(s,len,"/usbaudio.bundle/usbaudiod") && !line_has(s,len,".plist");
++			alerts+=line_has(s,len,"hakios: crash safetyalertsd[");
++			failures+=line_has(s,len,"hakios: crash audiomxd[");
++		}
++		print("pagani: audio log hal=%d play=%d mixer=%d bt=%d usb=%d alert_fault=%d mix_fault=%d\n",
++		    (uint64_t)hal,(uint64_t)playing,(uint64_t)mixer,(uint64_t)bt_audio,(uint64_t)usb_audio,
++		    (uint64_t)alerts,(uint64_t)failures);
++#endif
++		if (line_has(klog,klog_len,"loader_return_after expired"))
++			print("pagani: loader_return_after expired\n");
++#endif
++#ifdef HAKIOS_PAGANI_GX_CLIENTS
++		/* Select exactly one chronological copy. The remainder of the normal
++		 * ring still contributes audio, timer and panic observations above. */
++		if (panic_seen) print("pagani: panic marker count=%d\n",(uint64_t)panic_seen);
++		if (journal_begin==1 && journal_end==1 && journal_first<journal_last && !journal_overflow) {
++			klog+=journal_first;
++			klog_len=journal_last-journal_first;
++			print("pagani: GPU journal complete bytes=%d\n",klog_len);
++		} else if (journal_begin || journal_end || journal_overflow) {
++			print("pagani: GPU journal incomplete\n");
++		}
++#endif
++		for (uint64_t i = 0; i < klog_len && kept < 13500;) {
++			uint64_t start = i;
++			while (i < klog_len && klog[i++] != '\n') {}
++#ifdef HAKIOS_PAGANI_GX_CLIENTS
++			const char *msg=klog+start;
++			uint64_t len=i-start;
++			int group = gx_log_class(msg,len);
++#ifdef HAKIOS_PAGANI_HOME
++			exits+=line_has(msg,len,"PKX-EXIT ");
++			errors+=line_has(msg,len,"PAGANI-MTL ");
++			dropped+=line_has(msg,len,"A830 frame dropped ");
++			home+=line_has(msg,len,"PAGANI-HOME ");
++			sb_load+=line_has(msg,len,"PAGANI-APP SpringBoard ") && line_has(msg,len," loaded ");
++			bb_load+=line_has(msg,len,"PAGANI-APP backboardd ") && line_has(msg,len," loaded ");
++#endif
++			if (line_has(msg,len,"hakios: crash ")) {
++				int target=0;
++				if (line_has(msg,len,"crash SpringBoard[")) { ++sb_crashes; target=1; }
++				if (line_has(msg,len,"crash backboardd[")) { ++bb_crashes; target=1; }
++				if (line_has(msg,len,"crash Setup[")) { ++setup_crashes; target=1; }
++				trace=target && !first;
++				if (target) first=1;
++			} else if (trace && line_has(msg,len,"hakios:   frame ")) {
++				if (line_has(msg,len,"frame image ") && !line_has(msg,len,"Metal") &&
++				    !line_has(msg,len,"libannibaleair") && !line_has(msg,len,"libpagani")) continue;
++				group=8;
++			}
++			if (group < 0) continue;
++			unsigned cost = (i-start > 176 ? 176 : (unsigned)(i-start)) + 2;
++			if (remaining[group] < cost) continue;
++			remaining[group] -= cost;
++#else
++			int show = start < 400;
++#ifdef HAKIOS_PAGANI_ENDURANCE
++#ifdef HAKIOS_PAGANI_AUDIO
++			if (line_has(klog+start,i-start,"exec: abort by audiomxd[") && !abort_line++) show=1;
++			if (line_has(klog+start,i-start,"exec: audiomxd[") && line_has(klog+start,i-start,"ends by signal")) show=1;
++			if (line_has(klog+start,i-start,"adreno8: 2: gpucc") ||
++			    line_has(klog+start,i-start,"pagani: USB pass=") ||
++			    line_has(klog+start,i-start,"hakios:   thread ") ||
++			    line_has(klog+start,i-start,"MiniIOMobileFramebuffer: swap ")) continue;
++			if (line_has(klog+start,i-start,"hakios: audio: the speaker is with the HAL") ||
++			    line_has(klog+start,i-start,"hakios: audio: playing") ||
++			    line_has(klog+start,i-start,"hakios: audio: stopped after")) show=1;
++			if (line_has(klog+start,i-start,"adreno8: Apps RSC TCS") ||
++			    line_has(klog+start,i-start,"adreno8: 1: RPMh has") ||
++			    line_has(klog+start,i-start,"adreno8: 2: gpucc pll0 area")) continue;
++#endif
++			/* Keep the timer and later UI heartbeats even if an unrelated
++			 * daemon repeatedly prints a long backtrace. */
++			if (line_has(klog+start,i-start,"hakios: crash ")) {
++				if (line_has(klog+start,i-start,"hakios: crash safetyalertsd[") && ++safety_faults>1)
++					continue;
++				show=1;
++				fault_frames=line_has(klog+start,i-start,"backboardd") ||
++				    line_has(klog+start,i-start,"SpringBoard") ? 6 : 0;
++#ifdef HAKIOS_PAGANI_AUDIO
++				if (line_has(klog+start,i-start,"hakios: crash audiomxd[") && !mixer_trace++)
++					fault_frames=22;
++#endif
++			}
++			if (line_has(klog+start,i-start,"hakios:   frame ")) {
++				if (!fault_frames) continue;
++				--fault_frames;
++			}
++			if (line_has(klog+start,i-start,"pagani: USB ")) show=1;
++			if (line_has(klog+start,i-start,"adreno8: 1: RPMh has") ||
++			    line_has(klog+start,i-start,"adreno8: 2: gpucc gpu_cc_") ||
++			    line_has(klog+start,i-start,"adreno8: 2: gpucc pll0 area, read only (0x3d9000"))
++				show=1;
++#endif
++			if (i-start>=17 && !memcmp(klog+start,"hakios: stacks of",17)) threads=4;
++			if (i-start>=16 && !memcmp(klog+start,"hakios:   thread",16)) {
++				if (!threads) continue;
++				--threads;
++				show=1;
++			}
++			const char *wanted[] = {"stage0dsu:", "ufs: ", "apfs: volume", " checks, ",
++			    "launchd.darwin", "SpringBoard.app/", "/usr/libexec/backboardd",
++			    "/usr/sbin/wifid", "panic(cpu", "panic:", "hakios: crash SpringBoard",
++			    "hakios: SpringBoard:", "PAGANI-APP SpringBoard",
++			    "hakios: crash backboardd", "MiniIOMobileFramebuffer: display", "loader_return_after expired",
++			    "Darwin Bootstrapper Version", "PAGANI-UI", "exec: SpringBoard", "exec: backboardd",
++			    "exec: SIGKILL to SpringBoard", "exec: SIGKILL to backboardd",
++			    "abort by SpringBoard", "abort by backboardd", "SpringBoard: uncaught",
++			    "backboardd: uncaught", "SpringBoard: thrown from", "backboardd: thrown from",
++			    "hakios: crash bluetoothd", "hakios: crash wifid", "exec: wifid[",
++			    "MiniIOMobileFramebuffer: swap 1 ", "MiniIOMobileFramebuffer: swap 2 ",
++			    "MiniIOMobileFramebuffer: swap request", "MiniIOMobileFramebuffer: opened by backboardd",
++			    "SpringBoard quit", "backboardd quit", "pagani: A830", "adreno8: 1: speed bin",
++			    "adreno8: Apps RSC DRV2", "adreno8: Apps RSC TCS", "adreno8: 1: completed", "adreno8: 1: FAILED",
++			    "pagani: rail ", "pagani: UART", "hakios: caenv:",
++			    "adreno8: 1: bin", "adreno8: 1: no cmd_db", "adreno8: over",
++			    "adreno8: 2: completed", "adreno8: 2: FAILED", "adreno8: 2: gpucc cx gdscr",
++			    "adreno8: 2: gpucc cx hw control",
++			    "pagani: TSENS", "pagani: S3910", "PAGANI-HID", "pagani: gauge",
++			    "hakios:   frame ", "hakios:   backtrace", "hakios: input: touch screen service",
++			    "hakios: libEDR", "hakios: PosterBoard", "hakios: no libEDR", "thermal: pagani",
++			    "MiniIOMobileFramebuffer: swap 3 ", "MiniIOMobileFramebuffer: swap 4 ",
++			    "MiniIOMobileFramebuffer: swap 8 ", "PAGANI-STATUS", "MiniIOMobileFramebuffer: swap #",
++			    "SpringBoard has", "SpringBoard exited", "backboardd exited", "init: library insertion",
++			    "init: kern.exec_inject", "hakios: stacks of", "hakios: psci", "GenericARMPE: all ",
++			    "pagani: Ganges", "pagani: Peach RC0", "hakios: corebluetooth",
++			    "hakios: backlight", "/hakios/lib/libpagani-log", "Watchdog", "watchdog transgression",
++			    "PAGANI-DISPLAY", "PAGANI-APP", "PAGANI-DRAW",
++			    "Early boot complete.", "terminated by signal", "process exited with status"};
++			for (unsigned n = 0; !show && n < sizeof(wanted)/sizeof(wanted[0]); n++) {
++				for (uint64_t p = start; p < i && p < start + 225; p++) {
++					uint64_t j = 0;
++					while (wanted[n][j] && p+j < i && klog[p+j] == wanted[n][j]) j++;
++					if (!wanted[n][j]) { show = 1; break; }
++				}
++			}
++			if (!show && line_has(klog + start, i - start, "dyld") &&
++			    (line_has(klog + start, i - start, "/hakios/lib/libhakios-backlight.dylib") ||
++			     line_has(klog + start, i - start, "/hakios/lib/libpagani-log.dylib"))) {
++				show = 1;
++			}
++			if (!show) continue;
++			if (i-start>176 && !(start<400) && i-start>350) continue;
++#endif
++			for (uint64_t p = start; p < i && p < start+176; p++) {
++				if (klog[p] != '\r' && klog[p] != '\n') {
++					put_char(klog[p] ? klog[p] : ' ');
++					kept++;
++				}
++			}
++			put_char('\n');
++			kept += 2;
++		}
++#ifdef HAKIOS_PAGANI_GX_CLIENTS
++#ifdef HAKIOS_PAGANI_HOME
++		print("pagani: UI total sb=%d bb=%d exits=%d metal_errors=%d dropped=%d home=%d\n",
++		      (uint64_t)sb_load,(uint64_t)bb_load,(uint64_t)exits,(uint64_t)errors,(uint64_t)dropped,(uint64_t)home);
++#endif
++		print("pagani: UI crashes SpringBoard=%d backboardd=%d Setup=%d\n",
++		      (uint64_t)sb_crashes,(uint64_t)bb_crashes,(uint64_t)setup_crashes);
++#endif
++#ifdef HAKIOS_PAGANI_ENDURANCE
++		print("pagani: filtered log bytes=%d safetyalertsd fault lines=%d\n",kept,(uint64_t)safety_faults);
++#endif
++#else
++		for (uint64_t i = klog_len > 163840 ? klog_len - 163840 : 0; i < klog_len; ++i)
++			put_char(klog[i] ? klog[i] : ' ');
++#endif
++		print("\n== END PAGANI XNU LOG ==\n");
++	}
++#else
+ 	efi_block_io *bio = find_log_partition();
+ 
+ 
+@@ -168,6 +497,7 @@
+ 	print("log: %d bytes written to logdump (%x), flushed (%x), read back %s (%x)\n", len, ws, fs,
+ 	    EFI_ERROR(ws) ? "not tried" : EFI_ERROR(fs) ? "not tried: the flush FAILED" : same ? "the same" : "DIFFERENT", rs);
+ 	compose_logs(klog, klog_len);
++#endif
+ }
+ 
+ static void
+diff --git a/arch/arm64/boot/src/othercore.c b/arch/arm64/boot/src/othercore.c
+--- a/arch/arm64/boot/src/othercore.c
++++ b/arch/arm64/boot/src/othercore.c
+@@ -352,6 +352,19 @@
+  */
+ #define HOST_SILENCE_SECONDS    180
+ static uint64_t host_last_cmd;
++#ifdef HAKIOS_PAGANI_ENDURANCE
++#if !defined(HAKIOS_PAGANI_DSU_TEST) || !defined(HAKIOS_PAGANI_LIVE) || !defined(HAKIOS_PAGANI_ONLY)
++#error The timed monitor is only for PKX110 RAM tests
++#endif
++/* No USB server in this build. The guest heartbeat is normally 10 s apart.
++ * Keep the command deadline independent from this one timed observation. */
++static uint64_t pagani_last_progress;
++static int pagani_recent_progress(uint64_t now, uint64_t freq)
++{
++	return freq && pagani_last_progress && now >= pagani_last_progress &&
++	    now - pagani_last_progress < 25 * freq;
++}
++#endif
+ 
+ /*
+  * While a kernel runs on another core and this one watches it: where it shows its signs of life,
+diff --git a/arch/arm64/boot/src/othercore_start.c b/arch/arm64/boot/src/othercore_start.c
+--- a/arch/arm64/boot/src/othercore_start.c
++++ b/arch/arm64/boot/src/othercore_start.c
+@@ -1,4 +1,25 @@
+ /* Part of the loader (included by loader.c, not compiled alone): the kernel on another core: started through the firmware's power interface, watched. */
++#ifdef HAKIOS_PAGANI_LIVE
++/* Read only the framebuffer cleared by this loader. The host CPU never
++ * competes with XNU for writes. Keep the samples outside the UFS loop. */
++static int pagani_live_active;
++static void pagani_observe(uint64_t elapsed)
++{
++	const volatile uint32_t *pixels=(const volatile uint32_t *)0xfc800000ULL;
++	uint64_t hash=0xcbf29ce484222325ULL, lit=0, middle=0;
++	for (unsigned y=4;y<2640;y+=9) {
++		for (unsigned x=4;x<1216;x+=9) {
++			uint32_t rgb=pixels[y*1216+x]&0xffffff;
++			if (rgb) {
++				++lit;
++				middle+=(y>=176 && y<2464);
++			}
++			hash=(hash^rgb)*0x100000001b3ULL;
++		}
++	}
++	print("pagani: live %ds lit=%d middle=%d hash=%x\n",elapsed,lit,middle,hash);
++}
++#endif
+ /* For the record: how much the kernel on the other core has logged so far, and the end of it. */
+ static void
+ note_kernel_progress(const struct kernel_live *live, uint64_t slide, uint64_t seconds)
+@@ -66,6 +87,9 @@
+ 	uint64_t daif = 0, group1 = 0, started, last_pet, last_battery, last_beat_at, last_beat = 0, noted = 0;
+ 	int64_t status;
+ 	int arrived = 0, watching_only = 0;
++#ifdef HAKIOS_PAGANI_LIVE
++	uint64_t next_sample=10;
++#endif
+ 
+ 	running_live = live;
+ 	running_slide = slide;
+@@ -99,6 +123,9 @@
+ 	status = psci_call(PSCI_CPU_ON, mpidr, (uint64_t)(uintptr_t)&other_cpu_entry, (uint64_t)(uintptr_t)&other_cpu_start);
+ 
+ 	started = last_pet = last_battery = last_beat_at = READ_SYSREG(CNTVCT_EL0);
++#ifdef HAKIOS_PAGANI_ENDURANCE
++	pagani_last_progress = 0;
++#endif
+ 	block_area.watch.magic = WATCH_MAGIC;
+ 	block_area.watch.freq = READ_SYSREG(CNTFRQ_EL0);
+ 	block_area.watch.beats = 0;
+@@ -108,6 +135,42 @@
+ 		flush_log();
+ 	}
+ 	while (status == 0) {
++#ifdef HAKIOS_PAGANI_DSU_TEST
++#ifdef HAKIOS_PAGANI_PANEL_COPY
++#ifdef HAKIOS_PAGANI_ENDURANCE
++#ifdef HAKIOS_PAGANI_GX_SHORT
++		if (budget != 30 || seconds_since(started) >= 55 || !live || !wdt_armed ||
++		    seconds_since(last_beat_at) >= 35 || block_shared.answer.failed || block_writes) {
++			print("pagani: 55s host deadline\n");
++#elif defined(HAKIOS_PAGANI_GX_DIAG)
++		if (budget != 95 || seconds_since(started) >= 120 || !live || !wdt_armed ||
++		    seconds_since(last_beat_at) >= 35 || block_shared.answer.failed || block_writes) {
++			print("pagani: 120s host deadline\n");
++#else
++		if (budget != 300 || seconds_since(started) >= 325 || !live || !wdt_armed ||
++		    seconds_since(last_beat_at) >= 35 || block_shared.answer.failed || block_writes) {
++			print("pagani: 325s host deadline\n");
++#endif
++			reboot();
++		}
++#else
++		if (seconds_since(started) >= 155) {
++			print("pagani: 155s host deadline\n");
++			reboot();
++		}
++#endif
++#else
++		if (seconds_since(started) >= 95) {
++			print("pagani: 95s host deadline\n");
++			reboot();
++		}
++#endif
++#elif defined(HAKIOS_PAGANI_XNU_TEST)
++		if (seconds_since(started) >= 25) {
++			print("pagani: 25s host deadline\n");
++			reboot();
++		}
++#endif
+ 		block_area.watch.beats++;
+ 		watch_stage(WATCH_PASS, 0);
+ 		/*
+@@ -116,9 +179,19 @@
+ 		 * what the kernel is seen to do goes there as it happens. That needs UEFI's services,
+ 		 * so until NOTE_SECONDS are over this core keeps its interrupts.
+ 		 */
+-		if (!watching_only && seconds_since(started) >= noted + 2) {
++		if (!watching_only && seconds_since(started) >= noted +
++#ifdef HAKIOS_PAGANI_DSU_TEST
++		    8
++#else
++		    2
++#endif
++		    ) {
+ 			noted = seconds_since(started);
+-			if (PLAT->log_other_cpu) {
++			if (PLAT->log_other_cpu
++#ifdef HAKIOS_PAGANI_XNU_TEST
++			    || 1
++#endif
++			    ) {
+ 				if (!arrived) {
+ 					print("%d s: the core has not arrived\n", noted);
+ 				} else {
+@@ -170,9 +243,29 @@
+ 			last_battery = READ_SYSREG(CNTVCT_EL0);
+ 		}
+ 		if (arrived && live != NULL) {
++#ifdef HAKIOS_PAGANI_LIVE
++			if (pagani_live_active && seconds_since(started)>=next_sample &&
++			    block_shared.answer.served && !block_shared.answer.failed && !block_writes) {
++				pagani_observe(seconds_since(started));
++				next_sample=seconds_since(started)+
++#ifdef HAKIOS_PAGANI_ENDURANCE
++				    (next_sample>=100 ? 30 : 10);
++#else
++				    10;
++#endif
++			}
++#endif
+ 			if (live->heartbeat != last_beat) {
+ 				last_beat = live->heartbeat;
+ 				last_beat_at = READ_SYSREG(CNTVCT_EL0);
++#ifdef HAKIOS_PAGANI_ENDURANCE
++				if (last_beat && block_shared.answer.served && !block_shared.answer.failed &&
++				    !block_writes && seconds_since(started) <= budget) {
++					pagani_last_progress=last_beat_at;
++					if (last_beat % 6 == 0)
++						print("pagani: supervised heartbeat %d at %ds\n",last_beat,seconds_since(started));
++				}
++#endif
+ 			} else if (seconds_since(last_beat_at) >= SILENCE_SECONDS) {
+ 				log_of_hung_kernel(live, slide);
+ 				status = OTHER_CPU_HUNG;
+@@ -212,6 +305,9 @@
+ 		}
+ 	}
+ 	running_live = NULL;
++#ifdef HAKIOS_PAGANI_ENDURANCE
++	pagani_last_progress = 0;
++#endif
+ 
+ 	if (watching_only) {
+ 		__asm__ volatile ("msr S3_0_C12_C12_7, %0\nisb" : : "r" (group1));
+diff --git a/arch/arm64/boot/src/run.c b/arch/arm64/boot/src/run.c
+--- a/arch/arm64/boot/src/run.c
++++ b/arch/arm64/boot/src/run.c
+@@ -1,6 +1,131 @@
+ /* Part of the loader (included by loader.c, not compiled alone): the kernel loaded, given its device tree and boot arguments, and run. */
+ /* The UART's node, by which /defaults names it as the console's ("serial-device"): any number no other node has */
+ #define UART_PHANDLE    0x75617274u
++#ifdef HAKIOS_PAGANI_DSU_TEST
++/* Read CTL0, then only the source pipes it assigns to DSI0. Never
++ * reprogram MDSS or scan the other clock-gated display paths. */
++static int pagani_panel_state(void)
++{
++	volatile const uint32_t *mdss=(volatile const uint32_t *)0x0ae00000ULL;
++	uint32_t power=*(volatile const uint32_t *)0x0af09000ULL;
++	print("pagani: display GDSCR %x\n",(uint64_t)power);
++	if (!(power & (1u<<31)) || (power & 1)) return 0;
++	uint32_t interface=mdss[0x160f4/4];
++	print("pagani: CTL0 interface %x\n",(uint64_t)interface);
++	if (interface!=2) return 0;
++	uint32_t mask=mdss[0x1612c/4] | mdss[0x160fc/4];
++	uint32_t te=mdss[0x362b4/4];
++	print("pagani: CTL0 active %x refresh %x\n",(uint64_t)mask,(uint64_t)te);
++	if (mask != 0x30000u || te != 0x80000001u) return 0;
++	uint32_t count=0,match=0;
++	for (unsigned i=0; i<10; ++i) {
++		if (!(mask & (1U<<(i<4 ? i+16 : i-4)))) continue;
++		uint32_t off=i<4 ? 0x5000+i*0x2000 : 0x25000+(i-4)*0x2000;
++		volatile const uint32_t *pipe=mdss+off/4;
++		uint32_t size=pipe[0],address=pipe[0x14/4],stride=pipe[0x24/4],mode=pipe[0x38/4];
++		print("pagani: DPU pipe %x size %x address %x row %x format %x mode %x\n",
++		    (uint64_t)off,(uint64_t)size,(uint64_t)address,(uint64_t)stride,
++		    (uint64_t)pipe[0x30/4],(uint64_t)mode);
++		++count;
++		uint32_t src=pipe[0x08/4], out=pipe[0x0c/4], dst=pipe[0x10/4];
++		print("pagani: split pipe %d source %x output %x destination %x\n",
++		    (uint64_t)i,(uint64_t)src,(uint64_t)out,(uint64_t)dst);
++		if (address==0xfc800000 && size==((2640u<<16)|608u) && out==size && stride==4864 &&
++		    src==608*i && dst==src && mode==0x80000000u && pipe[0x30/4]==0x237ff &&
++		    !(pipe[0x170/4]&2)) ++match;
++	}
++	if (count!=2) return 0;
++	uint32_t counter=mdss[0x360ac/4];
++	BS->stall(60000);
++	uint32_t delta=mdss[0x360ac/4]-counter;
++	print("pagani: frame count delta %d in 60 ms\n",(uint64_t)delta);
++	return match==2 && delta>0 && delta<16;
++}
++
++#if defined(HAKIOS_PAGANI_PANEL_COPY) && !defined(HAKIOS_PAGANI_LIVE)
++/* A single presentation after XNU has returned. Keep ABL's scanout,
++ * clocks and DPU programming. Never copy any Android data off the phone. */
++static void pagani_present(uint64_t scratch)
++{
++	if (!pagani_panel_state() || SCREEN.base!=0xfc800000ULL || SCREEN.width!=1216 ||
++	    SCREEN.height!=2640 || SCREEN.stride!=4864 || !scratch ||
++	    (scratch < 0xff300000ULL && scratch+1216ULL*2640*4>SCREEN.base)) return;
++	volatile const uint32_t *in=(volatile const uint32_t *)scratch;
++	volatile uint32_t *out=(volatile uint32_t *)SCREEN.base;
++	volatile const uint32_t *frame=(volatile const uint32_t *)0x0ae360acULL;
++	uint32_t before=*frame;
++	BS->stall(60000);
++	uint32_t delta=*frame-before;
++	if (!delta || delta>15) {
++		print("pagani: no active frame count, skip copy\n");
++		return;
++	}
++	unsigned lit=0;
++	for (unsigned x=0;x<1216*2640;x+=17) lit+=(in[x]&0xffffff)!=0;
++	if (!lit) return;
++	for (unsigned x=0;x<1216*2640;x++) out[x]=in[x];
++	__asm__ volatile ("dsb sy" ::: "memory");
++	uint32_t first=*frame, diff=0;
++	for (unsigned x=0;x<1216*2640;x++) diff+=out[x]!=in[x];
++	BS->stall(250000);
++	print("pagani: panel snapshot pixel differences=%d frames advanced=%d\n",
++	    (uint64_t)diff,(uint64_t)(uint32_t)(*frame-first));
++}
++#endif
++
++/* Measure a private framebuffer after the guest has stopped. Each row
++ * has its own coordinate. No image from Android is read here. */
++static void pagani_thumbnail(uint64_t base)
++{
++#ifdef HAKIOS_PAGANI_LIVE
++	const char *alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
++#else
++	const char *alphabet=" .:-=+*#%@";
++#endif
++	flush_dcache(base,base+1216ULL*2640*4);
++	volatile const uint32_t *pixels=(volatile const uint32_t *)base;
++	uint64_t changed=0,hash=0xcbf29ce484222325ULL;
++	for (uint32_t i=0;i<1216*2640;i+=17) {
++		uint32_t rgb=pixels[i]&0xffffff;
++		changed+=(rgb!=0);
++		hash=(hash^rgb)*0x100000001b3ULL;
++	}
++	print("pagani: sampled nonblack %d hash %x\n",changed,hash);
++#ifdef HAKIOS_PAGANI_LIVE
++	/* 76 by 165 RGB222 samples, each an average of 64 pixels in the
++	 * corresponding 16 by 16 cell. One symbol per sample in the RAM log. */
++	for (unsigned y=0; y<165; ++y) {
++		char row[77];
++		for (unsigned x=0;x<76;++x) {
++			unsigned r=0,g=0,b=0;
++			for (unsigned j=1;j<16;j+=2) for (unsigned i=1;i<16;i+=2) {
++				uint32_t v=pixels[(y*16+j)*1216+x*16+i];
++				r+=(v>>16)&255; g+=(v>>8)&255; b+=v&255;
++			}
++			row[x]=alphabet[((r+2720)/5440)*16+((g+2720)/5440)*4+(b+2720)/5440];
++		}
++		row[76]=0;
++		print("FC%d|%s|\n",(uint64_t)y,row);
++	}
++#else
++	for (unsigned y=0; y<110; ++y) {
++		char row[52];
++		for (unsigned x=0;x<51;++x) {
++			unsigned sum=0;
++			for (unsigned j=1;j<24;j+=3) for (unsigned i=1;i<24;i+=3) {
++				unsigned dx=x*24+i;
++				if (dx>=1216) dx=1215;
++				uint32_t rgb=pixels[(y*24+j)*1216+dx];
++				sum+=(rgb&255)+((rgb>>8)&255)*2+((rgb>>16)&255);
++			}
++			row[x]=alphabet[(sum*9+32640)/(64*4*255)];
++		}
++		row[51]=0;
++		print("FB%d|%s|\n",(uint64_t)y,row);
++	}
++#endif
++}
++#endif
+ /*
+  * Random bytes: the firmware's generator where it has one, mixed in any case with the counter, read
+  * anew for every eight bytes (its low bits differ from run to run by when the firmware got here).
+@@ -213,7 +338,11 @@
+ 	hc_requested = 0;
+ 	for (const char *c = pi.cmdline; *c; c++) {
+ 		if (starts_with(c, "bootcpu=") && (c == pi.cmdline || c[-1] == ' ') && c[8] >= '0' && c[8] <= '7') {
++#ifdef HAKIOS_PAGANI_ONLY
++			kernel_mpidr = pagani_cpus[c[8] - '0'];
++#else
+ 			kernel_mpidr = (uint64_t)(c[8] - '0') << PLAT->core_shift;
++#endif
+ 		}
+ 		more_cores |= (starts_with(c, "cpus=") || starts_with(c, "cpumask=")) && (c == pi.cmdline || c[-1] == ' ');
+ 		battery_requested |= starts_with(c, "battery=1") && (c == pi.cmdline || c[-1] == ' ') &&
+@@ -231,6 +360,14 @@
+ 		hc_requested |= starts_with(c, "ufs_native=") && (c == pi.cmdline || c[-1] == ' ') && c[11] >= '1' &&
+ 		    c[11] <= '9';
+ 	}
++#ifdef HAKIOS_PAGANI_ONLY
++	/* This build offers only read access through EFI. No native UFS handoff. */
++	if (hc_requested || block_write_requested || block_probe_requested ||
++	    (ufs_requested == 2 && kernel_mpidr == this_mpidr)) {
++		print("pagani: storage operation refused\n");
++		return 0;
++	}
++#endif
+ 	if (battery_requested) {
+ 		charger_start();
+ 	}
+@@ -243,6 +380,12 @@
+ 	if (ufs_requested >= 2) {
+ 		block_start();
+ 	}
++#ifdef HAKIOS_PAGANI_DSU_TEST
++	if (!block_enabled || block_shared.parts != 1 || block_dsu_part != 0) {
++		print("pagani: stopping before kernel entry\n");
++		return 0;
++	}
++#endif
+ 	if (checkpoint == CHECKPOINT_SELFTEST) {
+ 		kernel_mpidr = this_mpidr;
+ 	}
+@@ -289,7 +432,41 @@
+ 	ba->topOfKernelData = top;
+ 	/* any display the firmware has set up: the phone's panel, or QEMU's ramfb */
+ 	uint32_t bar_y = 0;             /* the row of the boot screen's bar, under the boot logo; 0: no logo shown */
++#ifdef HAKIOS_PAGANI_DSU_TEST
++	/* Keep the firmware's display controller settings. The live mode is
++	 * allowed only after the two pipes and reservation were verified. */
++	uint64_t scratch = 0;
++	int panel_ok=pagani_panel_state();
++	print("pagani: panel geometry match %d\n",(uint64_t)panel_ok);
++#ifdef HAKIOS_PAGANI_LIVE
++#ifndef HAKIOS_PAGANI_PANEL_COPY
++#error "Live scanout requires the splash reservation check"
++#endif
++	if (!panel_ok || SCREEN.base!=0xfc800000ULL || SCREEN.width!=1216 ||
++	    SCREEN.height!=2640 || SCREEN.stride!=4864 || block_dsu_part!=0 ||
++	    block_shared.parts!=1 || block_shared.write_part_plus_one!=0) return 0;
++	scratch=SCREEN.base;
++	for (unsigned i=0; i<1216u*2640u; ++i) ((volatile uint32_t *)scratch)[i]=0;
++	__asm__ volatile("dsb sy" ::: "memory");
++	pagani_live_active=1;
++	print("pagani: live scanout 1216x2640 pitch=4864\n");
++#else
++	uint64_t bytes = 1216ULL * 2640 * 4;
++	if (EFI_ERROR(BS->allocate_pages(AllocateAnyPages, EfiLoaderData, (bytes + 32767) / 4096, &scratch)))
++		return 0;
++	scratch = (scratch + 16383) & ~16383ULL;
++	memset((void *)scratch, 0, bytes);
++	print("pagani: offscreen buffer at %x\n", scratch);
++#endif
++	ba->video.v_baseAddr = scratch;
++	ba->video.v_display = 1;
++	ba->video.v_rowBytes = 1216 * 4;
++	ba->video.v_width = 1216;
++	ba->video.v_height = 2640;
++	ba->video.v_depth = 32;
++#endif
+ 	if (SCREEN.base != 0) {
++#ifndef HAKIOS_PAGANI_NO_SCANOUT
+ 		/*
+ 		 * v_display is how iBoot says "graphics mode": the kernel then keeps
+ 		 * its text off the screen. A verbose boot (-v) wants the text.
+@@ -307,6 +484,7 @@
+ 		ba->video.v_width = SCREEN.width;
+ 		ba->video.v_height = SCREEN.height;
+ 		ba->video.v_depth = 32;
++#endif
+ 	}
+ 	/*
+ 	 * No "-v" by default: on the phone the verbose console is a text
+@@ -389,11 +567,14 @@
+ 			ba->commandLine[n++] = *c;
+ 		}
+ 	}
++	/* Short PKX110 probes rely on a fixed deadline set by the loader. */
++#ifndef HAKIOS_PAGANI_XNU_TEST
+ 	if (wdt_armed) {
+ 		for (const char *c = "hv_wdt_pet=1 "; *c && n < BOOT_LINE_LENGTH - 1; c++) {
+ 			ba->commandLine[n++] = *c;
+ 		}
+ 	}
++#endif
+ 	if (block_enabled) {
+ 		static const char prefix[] = "ufs_shared_pa=0x";
+ 		static const char hex[] = "0123456789abcdef";
+@@ -654,15 +835,27 @@
+ 	 */
+ 	uint64_t cpu_mpidr[8] = { kernel_mpidr };
+ 	int cpu_count = 1, boot_core = (int)(kernel_mpidr >> plat->core_shift);
++#ifdef HAKIOS_PAGANI_ONLY
++	boot_core = pagani_cpu_index(kernel_mpidr);
++	if (boot_core < 0 || plat->cores != 8) {
++		return 0;
++	}
++#endif
+ 
+ 	if (more_cores) {
+ 		for (int distance = 1; distance < plat->cores; distance++) {
+ 			for (int side = 0; side < 2; side++) {
+ 				int core = side == 0 ? boot_core + distance : boot_core - distance;
++				int64_t state;
++				if (core < 0 || core >= plat->cores) {
++					continue;
++				}
++#ifdef HAKIOS_PAGANI_ONLY
++				uint64_t mpidr = pagani_cpus[core];
++#else
+ 				uint64_t mpidr = (uint64_t)core << plat->core_shift;
+-				int64_t state;
+-
+-				if (core < 0 || core >= plat->cores || mpidr == this_mpidr) {
++#endif
++				if (mpidr == this_mpidr) {
+ 					continue;
+ 				}
+ 				state = psci_call(PSCI_AFFINITY_INFO, mpidr, 0, 0);
+@@ -697,7 +890,12 @@
+ 		dt_prop_u64(&w, "peripheral-frequency", 24000000ULL);
+ 		/* the kernel's Edge scheduler places threads by the cluster type: E for the slower cores, P for the rest
+ 		 * (XNU's ml_parse_cpu_topology reads it as a number, 'E' or 'P') */
+-		if (plat->small_cores & (1u << ((cpu_mpidr[i] >> plat->core_shift) & 31))) {
++#ifdef HAKIOS_PAGANI_ONLY
++		unsigned cluster_index = (unsigned)pagani_cpu_index(cpu_mpidr[i]);
++#else
++		unsigned cluster_index = (cpu_mpidr[i] >> plat->core_shift) & 31;
++#endif
++		if (cluster_index < 32 && (plat->small_cores & (1u << cluster_index))) {
+ 			dt_prop_u32(&w, "small-core", 1);
+ 			dt_prop_u32(&w, "cluster-type", 'E');
+ 		} else {
+@@ -929,6 +1127,26 @@
+ 	}
+ #undef KERNEL_WORDS
+ #undef IN_RAM
++#ifdef HAKIOS_PAGANI_DSU_TEST
++	print("pagani: DSU reads=%d errors=%d bytes=%d writes=%d\n",
++	    (uint64_t)block_shared.answer.served, (uint64_t)block_shared.answer.failed,
++	    (uint64_t)block_shared.answer.bytes, block_writes);
++#ifdef HAKIOS_PAGANI_LIVE
++	if (reason==0 && klog_len>0 && !cores_left_on && pagani_live_active &&
++	    block_shared.answer.served && !block_shared.answer.failed && !block_writes)
++		pagani_thumbnail(scratch);
++#else
++	if (reason==0 || klog_len>0) pagani_thumbnail(scratch);
++#endif
++#ifdef HAKIOS_PAGANI_LIVE
++	if (reason==0 && klog_len>0 && !cores_left_on && pagani_live_active)
++		print("pagani: live end geometry match %d\n",(uint64_t)pagani_panel_state());
++#elif defined(HAKIOS_PAGANI_PANEL_COPY)
++	if (reason==0 && klog_len>0 && !cores_left_on && panel_ok &&
++	    block_shared.answer.served && !block_shared.answer.failed && !block_writes)
++		pagani_present(scratch);
++#endif
++#endif
+ 	write_logs(klog, klog_len);
+ 	return 1;
+ }
+diff --git a/arch/arm64/boot/src/ufs_service.c b/arch/arm64/boot/src/ufs_service.c
+--- a/arch/arm64/boot/src/ufs_service.c
++++ b/arch/arm64/boot/src/ufs_service.c
+@@ -107,6 +107,7 @@
+ 
+ 	memset(&block_shared, 0, sizeof(block_shared));
+ 	block_parts_kept = 0;
++#ifndef HAKIOS_PAGANI_DSU_TEST
+ 	block_tables();
+ 	/* the logical units: the block devices that are not partitions of another */
+ 	if (!EFI_ERROR(BS->locate_handle_buffer(ByProtocol, &blk_guid, NULL, &count, &handles))) {
+@@ -200,6 +201,7 @@
+ 		block_bios[block_shared.parts++] = units[u].bio;
+ 		block_keep_last();
+ 	}
++#endif
+ 	/*
+ 	 * The Darwin system image installed as an Android DSU image, as one more partition: "dsu", its
+ 	 * blocks those of the image, wherever on userdata its extents put them (block_poll). Read only.
+@@ -225,7 +227,12 @@
+ 			print("ufs: dsu: the DSU image as partition %d, %d blocks of 4096 in %d extents\n",
+ 			    (uint64_t)block_dsu_part, bp->blocks, (uint64_t)dsu_extents);
+ 		} else {
++#ifdef HAKIOS_PAGANI_DSU_TEST
++			print("pagani: DSU validation failed, no storage exported\n");
++			return;
++#else
+ 			log_len = saved;        /* (no DSU image: nothing to say about it) */
++#endif
+ 		}
+ 	}
+ 	/* the kernel's own transfer list: this loader's area, if the controller is as UEFI keeps it */
+@@ -391,6 +398,11 @@
+ 				flush_dcache((uint64_t)(uintptr_t)block_buffer, (uint64_t)(uintptr_t)block_buffer + bytes);
+ 			}
+ 		} else if (op == BLOCK_OP_WRITE) {
++#ifdef HAKIOS_PAGANI_ONLY
++			s = EFI_ERROR_BIT | 15;
++			bytes = 0;
++			block_writes_refused++;
++#else
+ 			if ((block_part_kept[part].flags & BLOCK_PART_RAW_GPT) || block_write_part < 0 ||
+ 			    part != (uint32_t)block_write_part || lba < BLOCK_WRITE_FIRST) {
+ 				/* not darwin, or not past what the build writes from the computer: never */
+@@ -434,6 +446,7 @@
+ 					block_write_bytes += bytes;
+ 				}
+ 			}
++#endif
+ 		} else if (op == BLOCK_OP_READ) {
+ 			uint64_t io_lba = lba;
+ 
+diff --git a/arch/arm64/boot/src/watchdog.c b/arch/arm64/boot/src/watchdog.c
+--- a/arch/arm64/boot/src/watchdog.c
++++ b/arch/arm64/boot/src/watchdog.c
+@@ -39,7 +39,12 @@
+ {
+ 	uint64_t freq = READ_SYSREG(CNTFRQ_EL0);
+ 
+-	if (wdt_armed && READ_SYSREG(CNTVCT_EL0) - host_last_cmd < HOST_SILENCE_SECONDS * freq) {
++	uint64_t now = READ_SYSREG(CNTVCT_EL0);
++	int supervise = now - host_last_cmd < HOST_SILENCE_SECONDS * freq;
++#ifdef HAKIOS_PAGANI_ENDURANCE
++	supervise = supervise || pagani_recent_progress(now, freq);
++#endif
++	if (wdt_armed && supervise) {
+ 		smc_call(VIRT_WDT_PET, 0, 0, NULL, NULL);
+ 	}
+ }
+diff --git a/boot/opencore/Library/OcConfigurationLib.py b/boot/opencore/Library/OcConfigurationLib.py
+--- a/boot/opencore/Library/OcConfigurationLib.py
++++ b/boot/opencore/Library/OcConfigurationLib.py
+@@ -42,8 +42,9 @@
+ UEFI_DIR = 'OC/UEFI'
+ DUET = 'OC/UEFI/OpenDuet.bin'
+ BOOT_DTB = 'OC/UEFI/device-tree.dtb'
+-PAYLOAD_BASE = 0xF0000000           # where HakiOS's loader looks for its payload (its conventions.h)
++PAYLOAD_BASE = 0xE8000000           # PKX110 free-RAM window; loader built with the same override
+ PAYLOAD_ROOM = 0x04000000 - 0x1000  # what OpenDuet keeps for it there (OcDuetLib.PAYLOAD_MAX, less its headers)
++ROOT_IMAGE_LIMIT = 60 << 20
+ LOGS = 'OC/Logs'
+ 
+ # A first boot: the kernel's log and launchd's picker on the screen. thermal=0: HakiOS's thermal limiter is on by
+@@ -459,8 +460,8 @@
+     if root is None:
+         warnings.append(f'Kernel > RamDisk: {config["Kernel"]["RamDisk"]} is missing: the kernel will start and wait '
+                         'for a root (opencore root EFI)')
+-    elif root.stat().st_size > 60 << 20:
+-        errors.append(f'{root.relative_to(efi)}: over 60 MiB, it does not fit in a boot image')
++    elif root.stat().st_size > ROOT_IMAGE_LIMIT:
++        errors.append(f'{root.relative_to(efi)}: over {ROOT_IMAGE_LIMIT >> 20} MiB, it does not fit in a boot image')
+     # the payload as opencore pack makes it: the loader, the kernel, the RAM disk, behind OpenDuet in 64 MiB
+     parts = [efi / paths['Booter > Loader > Path'], efi / paths['Kernel > Path']] + ([root] if root else [])
+     if root is not None and root == efi / config['Kernel']['RootImage'] and (efi / config['Kernel']['Identity']).is_file():
+@@ -489,7 +490,7 @@
+     if total > PAYLOAD_ROOM:
+         errors.append(f'the loader, kernel and RAM disk are {total >> 20} MiB together; OpenDuet keeps '
+                       f'{PAYLOAD_ROOM >> 20} MiB for them')
+-    if root is not None and root.stat().st_size <= 60 << 20:
++    if root is not None and root.stat().st_size <= ROOT_IMAGE_LIMIT:
+         with open(root, 'rb') as f:
+             f.seek(32)
+             if f.read(4) != b'NXSB':
+diff --git a/boot/opencore/Library/OcDuetLib.py b/boot/opencore/Library/OcDuetLib.py
+--- a/boot/opencore/Library/OcDuetLib.py
++++ b/boot/opencore/Library/OcDuetLib.py
+@@ -23,7 +23,7 @@
+ SOURCE = Path(__file__).resolve().parents[1] / 'Platform/OpenDuet'
+ CONFIG_AT = 0x40
+ CONFIG = struct.Struct('<4sIQQQQIIIIQI4xQ')       # OpenDuet.c, struct duet_config
+-PAYLOAD_BASE = 0xF0000000                         # HakiOS's loader looks for its payload there (conventions.h)
++PAYLOAD_BASE = 0xE8000000                         # PKX110 free-RAM window; loader built with the same override
+ PAYLOAD_MAX = 0x04000000
+ FLAGS = ['--target=aarch64-none-elf', '-ffreestanding', '-fno-builtin', '-nostdlib', '-fpie', '-mstrict-align',
+          '-mgeneral-regs-only', '-O2', '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-fno-unwind-tables',
+@@ -113,7 +113,8 @@
+         raise DuetError(f'the payload is {len(payload)} bytes; {PAYLOAD_MAX:#x} is kept for it')
+     if header_version < 3 and dtb[:4] != b'\xd0\x0d\xfe\xed':
+         raise DuetError('the device tree is not a DTB')
+-    blob = configure(duet, fb, len(payload), payload_base=payload_base) + payload
++    # Use the same limit for validation and for the EFI memory reservation.
++    blob = configure(duet, fb, len(payload), payload_base=payload_base, payload_max=PAYLOAD_MAX) + payload
+     blob += b'\0' * (-len(blob) % 16)
+     kernel = gzip.compress(blob, 6, mtime=0)
+     if header_version < 2:
+diff --git a/boot/opencore/Platform/OpenDuet/OpenDuet.c b/boot/opencore/Platform/OpenDuet/OpenDuet.c
+--- a/boot/opencore/Platform/OpenDuet/OpenDuet.c
++++ b/boot/opencore/Platform/OpenDuet/OpenDuet.c
+@@ -126,8 +126,67 @@
+ static volatile uint32_t *uart;
+ static void screen_putc(char c);
+ 
++#ifdef HAKIOS_PAGANI_ONLY
++/* The PKX110 Android console occupies the first 256 KiB of ramoops.
++ * A second independent header in pmsg gives another chance after DRAM
++ * retention errors. This layout is checked both on Android and in the DT. */
++#define PAGANI_CONSOLE 0x880000000ULL
++#define PAGANI_ZONE    0x40000ULL
++#if defined(HAKIOS_PAGANI_DSU_TEST) && defined(PAGANI_TRIAL_ID)
++#define PAGANI_DUAL_RAMLOG 1
++#define PAGANI_SECOND_BYTES (48u * 0x9000u)
++static volatile uint32_t *pagani_second;
++#endif
++static volatile uint32_t *pagani_log;
++#ifdef HAKIOS_PAGANI_XNU_TEST
++/* Seven copies per character. Each completed 64-byte record has a CRC-32.
++ * Keep the Linux console length constant so an interrupted reset cannot
++ * turn a partly written record into valid log text. */
++static unsigned rr_char;
++static uint32_t rr_crc = 0xffffffffU;
++static void rr_byte(unsigned at, uint8_t byte)
++{
++	volatile uint8_t *buf = (volatile uint8_t *)(pagani_log + 3);
++	for (unsigned copy = 0; copy < 7; copy++)
++		buf[copy * 0x9000 + at] = byte;
++#ifdef PAGANI_DUAL_RAMLOG
++	if (pagani_second) {
++		volatile uint8_t *backup = (volatile uint8_t *)(pagani_second + 3);
++		for (unsigned copy = 0; copy < 48; copy++)
++			backup[copy * 0x9000 + at] = byte;
++	}
++#endif
++}
++#endif
++static void pagani_putc(char c)
++{
++#ifdef HAKIOS_PAGANI_XNU_TEST
++	if (!pagani_log || rr_char >= (0x9000 / 68) * 64) return;
++	unsigned at = rr_char / 64 * 68 + rr_char % 64;
++	rr_byte(at, (uint8_t)c);
++	rr_crc ^= (uint8_t)c;
++	for (unsigned k = 0; k < 8; k++)
++		rr_crc = (rr_crc >> 1) ^ (0xedb88320U & -(rr_crc & 1));
++	if (++rr_char % 64 == 0) {
++		for (unsigned i = 0; i < 4; i++)
++			rr_byte(at + 1 + i, (uint8_t)(~rr_crc >> (8 * i)));
++		rr_crc = 0xffffffffU;
++	}
++#else
++	if (pagani_log && pagani_log[2] < PAGANI_ZONE - 12) {
++		uint32_t at = pagani_log[2];
++		((volatile char *)(pagani_log + 3))[at] = c;
++		pagani_log[2] = at + 1;
++	}
++#endif
++}
++#endif
++
+ static void putc_(char c)
+ {
++#ifdef HAKIOS_PAGANI_ONLY
++	pagani_putc(c);
++#endif
+ 	screen_putc(c);
+ 	if (uart == NULL) {
+ 		return;
+@@ -388,6 +447,10 @@
+ 	}
+ 	show_text(why);
+ 	show_value("  VALUE", value);
++#ifdef HAKIOS_PAGANI_ONLY
++	__asm__ volatile ("dsb sy" ::: "memory");
++	duet_smc(0x84000009, 0, 0, 0);
++#endif
+ 	for (;;) {
+ 		__asm__ volatile ("wfe");
+ 	}
+@@ -435,6 +498,21 @@
+ static struct range ram[MAX_RANGES], reserved[MAX_RANGES];
+ static unsigned ram_count, reserved_count;
+ static int psci_hvc;
++#ifdef HAKIOS_PAGANI_ONLY
++static int pagani_model, pagani_smc, pagani_rr_size, pagani_rr_console;
++static int pagani_rr_pmsg;
++static int pagani_splash_ok;
++static int pagani_wdt_on(void)
++{
++	/* Read the enable bit instead of treating an already enabled watchdog
++	 * as a failed enable. See OnePlusOSS gh_virt_wdt.c, gh_show_wdt_status. */
++	register uint64_t fn __asm__("x0") = 0x86000006;
++	register uint64_t ctl __asm__("x1") = 0;
++	__asm__ volatile ("smc #0" : "+r"(fn), "+r"(ctl) : :
++	    "x2","x3","x4","x5","x6","x7","x8","x9","x10","x11","x12","x13","x14","x15","x16","x17","memory");
++	return fn == 0 && (ctl & 0x80000001U) == 1;
++}
++#endif
+ static int hyp_watchdog;
+ static uint64_t usb_dwc3[4];            /* the USB controllers (snps,dwc3) the tree has on: their registers */
+ static unsigned usb_dwc3_count;
+@@ -520,6 +598,21 @@
+ 			if (depth < 0) {
+ 				continue;
+ 			}
++#ifdef HAKIOS_PAGANI_ONLY
++			static const char pkx_model[] = "Qualcomm Technologies, Inc. Sun MTP,pagani";
++			if (depth == 0 && bytes_same(prop, "model", 6) && len == sizeof(pkx_model) &&
++			    bytes_same(value, pkx_model, sizeof(pkx_model))) pagani_model = 1;
++			if (depth == 2 && bytes_same(names[1], "reserved-memory", 16) &&
++			    bytes_same(names[2], "ramoops-region", 15) && bytes_same(prop, "size", 5) &&
++			    len == 8 && cells(value, 2) == 0x240000) pagani_rr_size = 1;
++			if (depth == 2 && bytes_same(names[1], "soc", 4) && bytes_same(names[2], "qcom_ramoops", 13) &&
++			    bytes_same(prop, "console-size", 13) && len == 4 && be32(value) == PAGANI_ZONE) pagani_rr_console = 1;
++			if (depth == 2 && bytes_same(names[1], "soc", 4) && bytes_same(names[2], "qcom_ramoops", 13) &&
++			    bytes_same(prop, "pmsg-size", 10) && len == 4 && be32(value) == 0x200000) pagani_rr_pmsg = 1;
++			if (depth == 2 && bytes_same(names[1], "reserved-memory", 16) &&
++			    bytes_same(names[2],"splash_region",14) && bytes_same(prop,"reg",4) && len == 16 &&
++			    cells(value,2)==0xfc800000ULL && cells(value+8,2)==0x2b00000ULL) pagani_splash_ok=1;
++#endif
+ 			if (bytes_same(prop, "#address-cells", 15)) {
+ 				addr_cells[depth + 1] = be32(value);
+ 			} else if (bytes_same(prop, "#size-cells", 12)) {
+@@ -557,8 +650,11 @@
+ 				}
+ 			} else if (bytes_same(prop, "status", 7) && depth >= 0) {
+ 				node_off[depth] |= bytes_same(value, "disabled", 9);
+-			} else if (bytes_same(prop, "method", 7) && depth == 1 && starts(names[1], "psci")) {
++			} else if (bytes_same(prop, "method", 7) && depth >= 1 && starts(names[depth], "psci") && len == 4) {
+ 				psci_hvc = bytes_same(value, "hvc", 4);
++#ifdef HAKIOS_PAGANI_ONLY
++				pagani_smc = bytes_same(value, "smc", 4);
++#endif
+ 			}
+ 		} else if (token == FDT_NOP) {
+ 			continue;
+@@ -646,6 +742,15 @@
+ 
+ static uint64_t page_attrs(uint64_t base, uint64_t end)
+ {
++#ifdef HAKIOS_PAGANI_ONLY
++#ifdef PAGANI_DUAL_RAMLOG
++	if (base >= PAGANI_CONSOLE+PAGANI_ZONE && end <= PAGANI_CONSOLE+PAGANI_ZONE+PAGANI_SECOND_BYTES+PAGE)
++		return ATTR_NC | PTE_ISH | PTE_AF | PTE_XN;
++#endif
++	if (base >= PAGANI_CONSOLE && end <= PAGANI_CONSOLE + PAGANI_ZONE) {
++		return ATTR_NC | PTE_ISH | PTE_AF | PTE_XN;
++	}
++#endif
+ 	if (is_usable(base, end)) {
+ 		return ATTR_WB | PTE_ISH | PTE_AF;
+ 	}
+@@ -1218,7 +1323,11 @@
+ #define UFS_PRD_MAX     (256u << 10)
+ #define UFS_BOUNCE      (4u << 20)
+ #define UFS_UNITS       8
++#if defined(HAKIOS_PAGANI_ONLY) || defined(HAKIOS_TEST_READONLY)
++#define UFS_WRITES      0
++#else
+ #define UFS_WRITES      1
++#endif
+ 
+ enum { UFS_NONE, UFS_IN, UFS_OUT };
+ 
+@@ -1276,11 +1385,68 @@
+ 	return s * READ_SYSREG(CNTFRQ_EL0);
+ }
+ 
++#ifdef HAKIOS_PAGANI_DSU_TEST
++/* PKX110 legacy UFSHCI handoff. Query lane 0 first. Never send a reset,
++ * change the queue mode, or post a transfer on a sleeping link. */
++#define PAGANI_LINK_ERRORS 0x71884u
++static uint32_t pagani_sense;
++static int pagani_link_event(uint32_t mask, unsigned ms)
++{
++	uint64_t t = READ_SYSREG(CNTVCT_EL0);
++	do {
++		uint32_t seen = ufs_rd(UFS_IS);
++		if (seen & PAGANI_LINK_ERRORS) return 0;
++		if ((seen & mask) == mask) return 1;
++	} while (READ_SYSREG(CNTVCT_EL0) - t < ufs_seconds_ticks(1) / 1000 * ms);
++	return 0;
++}
++
++static int pagani_link_op(int wake)
++{
++	uint32_t bits = wake ? 0x420 : 0x400;
++	if (!(ufs_rd(UFS_HCS) & 8) || (ufs_rd(UFS_IS) & PAGANI_LINK_ERRORS)) return 0;
++	ufs_wr(UFS_IS,bits);
++	if (ufs_rd(UFS_IS) & bits) return 0;
++	ufs_wr(0x94, wake ? 0 : 0x00410000);
++	ufs_wr(0x98,0);
++	ufs_wr(0x9c,0);
++	ufs_wr(0x90,wake ? 0x18 : 1);
++	if (!pagani_link_event(0x400,100) || (ufs_rd(0x98) & 255)) return 0;
++	if (wake && (!pagani_link_event(0x20,500) || ((ufs_rd(UFS_HCS) >> 8) & 7) != 1)) return 0;
++	ufs_wr(UFS_IS,bits);
++	return 1;
++}
++
++static int pagani_link_ready(void)
++{
++	if (ufs_rd(0x18) != 0 || !pagani_link_op(0)) return 0;
++	uint32_t tx = ufs_rd(0x9c);
++	say("pagani: UFS TX lane 0",tx);
++	if (tx == 1) {
++		if (!pagani_link_op(1) || !pagani_link_op(0)) return 0;
++		tx = ufs_rd(0x9c);
++		say("pagani: UFS TX after Hibern8 exit",tx);
++	}
++	return tx != 1 && tx < 16 && !(ufs_rd(UFS_IS) & PAGANI_LINK_ERRORS);
++}
++#endif
++
+ /* one command in slot 0, waited for: CDB, its direction, BYTES of DATA (DMA-able, below 4 GB) */
+ static efi_status ufs_command(uint8_t lun, const uint8_t *cdb, unsigned cdb_len, int dir, void *data, uint32_t bytes)
+ {
+ 	uint8_t *u = ufs_ucd;
+ 	uint32_t n = 0;
++#ifdef HAKIOS_PAGANI_DSU_TEST
++	/* LUN 0 data-in only. The one no-data exception wakes the device
++	 * after a NOT READY / INITIALIZING COMMAND REQUIRED response. */
++	const uint8_t power_active[] = {0x1b,0,0,0,0x10,0};
++	int resume = lun == 0xd0 && cdb_len == sizeof(power_active) && dir == UFS_NONE &&
++	    !data && !bytes && pagani_sense == 0x020402 && bytes_same(cdb,power_active,sizeof(power_active));
++	int read = lun == 0 && cdb_len == 10 && dir == UFS_IN && data &&
++	    ((cdb[0] == 0x25 && bytes == 8) || (cdb[0] == 0x28 && bytes && bytes <= UFS_BOUNCE));
++	pagani_sense = 0;
++	if (!resume && !read) return EFI_WRITE_PROTECTED;
++#endif
+ 
+ 	if (ufs_list == NULL || ufs_dead || (ufs_rd(UFS_UTRLRSR) & 1) == 0 || (ufs_rd(UFS_UTRLDBR) & 1)) {
+ 		return EFI_DEVICE_ERROR;
+@@ -1306,6 +1472,9 @@
+ 	}
+ 	uint64_t ucd = (uint64_t)(uintptr_t)u;
+ 	ufs_list[0] = (1u << 28) | (dir == UFS_IN ? 2u << 25 : dir == UFS_OUT ? 1u << 25 : 0);   /* UFS storage, no interrupt */
++#ifdef HAKIOS_PAGANI_DSU_TEST
++	ufs_list[0] |= 1u << 24; /* direct completion, host interrupts masked */
++#endif
+ 	ufs_list[1] = 0;
+ 	ufs_list[2] = 0x0f;                                             /* OCS: invalid until it is done */
+ 	ufs_list[3] = 0;
+@@ -1323,6 +1492,10 @@
+ 	while (ufs_rd(UFS_UTRLDBR) & 1) {
+ 		if (READ_SYSREG(CNTVCT_EL0) - from > ufs_seconds_ticks(10)) {
+ 			say("UFS: a command not done in 10 s, LUN", lun);
++#ifdef HAKIOS_PAGANI_DSU_TEST
++			say("pagani: timed out, IS", ufs_rd(UFS_IS));
++			say("pagani: timed out, HCS", ufs_rd(UFS_HCS));
++#endif
+ 			ufs_dead = 1;
+ 			return EFI_DEVICE_ERROR;
+ 		}
+@@ -1337,6 +1510,11 @@
+ 	}
+ 	const uint8_t *r = u + UFS_UCD_RESP;
+ 	if ((ufs_list[2] & 0xff) != 0 || (r[0] & 0x3f) != 0x21 || r[6] != 0 || r[7] != 0) {
++#ifdef HAKIOS_PAGANI_DSU_TEST
++		if (!(ufs_list[2] & 255) && (r[0] & 63) == 0x21 && r[7] == 2 &&
++		    ((uint32_t)r[32] << 8 | r[33]) >= 14)
++			pagani_sense = (uint32_t)(r[36] & 15) << 16 | (uint32_t)r[46] << 8 | r[47];
++#endif
+ 		if (ufs_quiet) {
+ 			return EFI_DEVICE_ERROR;
+ 		}
+@@ -1420,6 +1598,7 @@
+ {
+ 	uint8_t cdb[10];
+ 
++	if (!UFS_WRITES) return EFI_SUCCESS;
+ 	ufs_cdb10(cdb, 0x35, 0, 0);
+ 	return ufs_command(((struct ufs_unit *)self)->lun, cdb, 10, UFS_NONE, NULL, 0);
+ }
+@@ -1564,6 +1743,17 @@
+ 	ufs = (volatile uint32_t *)(uintptr_t)ufs_hc;
+ 	uint32_t hce = ufs_rd(UFS_HCE), hcs = ufs_rd(UFS_HCS), rsr = ufs_rd(UFS_UTRLRSR), db = ufs_rd(UFS_UTRLDBR);
+ 	say("UFS controller", ufs_hc);
++#ifdef HAKIOS_PAGANI_DSU_TEST
++	say("pagani: CAP/VER",(uint64_t)ufs_rd(0)<<32 | ufs_rd(8));
++	say("pagani: HCS/IS",(uint64_t)hcs<<32 | ufs_rd(UFS_IS));
++	say("pagani: IE/AHIT",(uint64_t)ufs_rd(0x24)<<32 | ufs_rd(0x18));
++	if (ufs_rd(8)!=0x400 || (ufs_rd(0x300)&1) || (hcs&15)!=15 ||
++	    ufs_rd(0x78) || ufs_rd(0x24) || (ufs_rd(0x4c)&0x80000000) ||
++	    (ufs_rd(UFS_IS)&PAGANI_LINK_ERRORS)) {
++		say("pagani: cannot take over legacy UFS",ufs_rd(0x300));
++		return;
++	}
++#endif
+ 	if (hce != 1 || (hcs & 0xb) != 0xb || db != 0) {
+ 		say("  not left ready by ABL (HCE, HCS, doorbell): no storage", (uint64_t)hce << 40 | (uint64_t)hcs << 8 | db);
+ 		return;
+@@ -1593,6 +1783,16 @@
+ 		while ((ufs_rd(UFS_UTRLRSR) & 1) && READ_SYSREG(CNTVCT_EL0) - from < ufs_seconds_ticks(1)) {
+ 		}
+ 	}
++#ifdef HAKIOS_PAGANI_DSU_TEST
++	if ((ufs_rd(UFS_UTRLRSR) & 1) || ufs_rd(UFS_UTRLDBR)) {
++		say("pagani: UFS not idle", ufs_rd(UFS_UTRLDBR));
++		return;
++	}
++	if (!pagani_link_ready()) {
++		say("pagani: link failed IS/result",(uint64_t)ufs_rd(UFS_IS)<<32 | ufs_rd(0x98));
++		return;
++	}
++#endif
+ 	ufs_wr(UFS_UTRLBA, (uint32_t)list);
+ 	ufs_wr(UFS_UTRLBAU, (uint32_t)(list >> 32));
+ 	ufs_wr(UFS_UTRLRSR, 1);
+@@ -1604,16 +1804,34 @@
+ 	say("  OpenDuet's list at", list);
+ 	ufs_quiet = 1;
+ 	for (uint8_t lun = 0; lun < UFS_UNITS; lun++) {
++#ifdef HAKIOS_PAGANI_DSU_TEST
++		if (lun != 0) break;
++		ufs_quiet = 0;
++#endif
+ 		uint8_t cdb[10] = { 0x25 }, *cap = ufs_bounce;          /* READ CAPACITY(10) */
+ 		efi_status st = EFI_DEVICE_ERROR;
+ 		for (int tries = 0; tries < 3 && st != EFI_SUCCESS; tries++) {  /* (a unit attention first, once) */
+ 			memset(cap, 0, 8);
+ 			st = ufs_command(lun, cdb, 10, UFS_IN, cap, 8);
++#ifdef HAKIOS_PAGANI_DSU_TEST
++			if (st != EFI_SUCCESS && !tries && pagani_sense == 0x020402) {
++				const uint8_t active[] = {0x1b,0,0,0,0x10,0};
++				efi_status wake = ufs_command(0xd0,active,sizeof(active),UFS_NONE,NULL,0);
++				say("pagani: UFS device ACTIVE",wake);
++				if (wake != EFI_SUCCESS) return;
++			}
++#endif
+ 		}
+ 		if (st != EFI_SUCCESS) {
+ 			continue;
+ 		}
+ 		uint32_t last = be32(cap), bs = be32(cap + 4);
++#ifdef HAKIOS_PAGANI_DSU_TEST
++		if (bs != 4096 || (uint64_t)last + 1 != 993492992ULL / 8) {
++			say("pagani: LUN0 capacity mismatch", last);
++			return;
++		}
++#endif
+ 		if (bs < 512 || bs > 65536 || last == 0) {
+ 			continue;
+ 		}
+@@ -1944,6 +2162,29 @@
+ 	uint64_t fn = type == 2 ? 0x84000008 /* SYSTEM_OFF */ : 0x84000009 /* SYSTEM_RESET */;
+ 
+ 	puts_(type == 2 ? "OpenDuet: power off asked\n" : "OpenDuet: reset asked\n");
++#ifdef HAKIOS_PAGANI_ONLY
++	fn = 0x84000009;
++#ifdef HAKIOS_PAGANI_XNU_TEST
++	while (rr_char % 64) pagani_putc(' ');
++	/* Rewrite only the previously validated console reservation, immediately
++	 * before reset. The pstore header itself has no redundancy on this board. */
++	if (pagani_log) {
++		pagani_log[1] = 0;
++		pagani_log[2] = 7 * 0x9000;
++		__asm__ volatile ("dsb sy" ::: "memory");
++		pagani_log[0] = 0x43474244;
++	}
++#ifdef PAGANI_DUAL_RAMLOG
++	if (pagani_second) {
++		pagani_second[1] = 0;
++		pagani_second[2] = PAGANI_SECOND_BYTES;
++		__asm__ volatile ("dsb sy" ::: "memory");
++		pagani_second[0] = 0x43474244;
++	}
++#endif
++#endif
++	__asm__ volatile ("dsb sy" ::: "memory");
++#endif
+ 	if (uart == NULL && screen_ready) {
+ 		/* (no serial port: the screen, the loader's last lines on it, kept a minute to be read before it goes) */
+ 		for (unsigned n = 0; n < 8; n++) {
+@@ -2468,7 +2709,12 @@
+ 	uint64_t payload_size = 0;
+ 
+ 	started_count = READ_SYSREG(CNTVCT_EL0);
++#ifdef HAKIOS_PAGANI_ONLY
++	/* Leave the ABL scanout untouched during the storage and serial-log test. */
++	screen_ready = 0;
++#else
+ 	screen_ready = c->fb_base != 0;          /* (the MMU off: the framebuffer is plain memory to write) */
++#endif
+ 	stripe(0, 0xffffff);
+ 	if (be32(dtb) != 0xd00dfeed) {
+ 		fail("no device tree in x0", (uint64_t)(uintptr_t)dtb);
+@@ -2478,12 +2724,25 @@
+ 	/* Qualcomm's hypervisor (Haven, now Gunyah) keeps a watchdog for the system ABL starts, one Linux feeds
+ 	 * (drivers/virt/haven/hh_virt_wdt.c). Nothing here or in the loader feeds it, and it reset the phone some seconds
+ 	 * after the loader's screen: stopped, as the stock UEFI leaves it. Its control's bit 1 is reserved and set. */
++#ifdef HAKIOS_PAGANI_ONLY
++	if (!pagani_model || !pagani_smc || !pagani_rr_size || !pagani_rr_console ||
++	    !hyp_watchdog || psci_hvc || ufs_hc != 0x1d84000 || c->fb_base != 0xfc800000 ||
++	    c->fb_stride != 1216 || c->fb_width != 1216 || c->fb_height != 2640 ||
++	    duet_smc(0x86000008, 25000, 30000, 0) != 0 ||
++	    (!pagani_wdt_on() && duet_smc(0x86000005, 3, 0, 0) != 0) ||
++	    !pagani_wdt_on() || duet_smc(0x86000007, 0, 0, 0) != 0) {
++		fail("pagani: cannot confirm watchdog or board", ufs_hc);
++	}
++#else
+ 	if (hyp_watchdog) {
+ 		say("hypervisor watchdog stopped", duet_smc(0x86000005, 2, 0, 0));
+ 	}
++#endif
++#if !defined(HAKIOS_PAGANI_RETURN_TEST) && !defined(HAKIOS_PAGANI_XNU_TEST)
+ 	for (unsigned i = 0; i < usb_dwc3_count; i++) {
+ 		usb_stop(usb_dwc3[i]);
+ 	}
++#endif
+ 
+ 	say("started at", (uint64_t)(uintptr_t)base);
+ 	say("device tree at", (uint64_t)(uintptr_t)dtb);
+@@ -2506,9 +2765,78 @@
+ 	for (unsigned i = 0; i < reserved_count; i++) {
+ 		subtract(reserved[i].base, reserved[i].end);
+ 	}
++#ifdef HAKIOS_PAGANI_ONLY
++	/* Android places this dynamic reservation at the bottom of high RAM.
++	 * Reject conflicts with ABL's live allocations before using it. */
++	uint64_t log_end = PAGANI_CONSOLE + 0x240000;
++	uint64_t image_start = (uint64_t)(uintptr_t)base, dt_start = (uint64_t)(uintptr_t)dtb;
++	if (!is_usable(PAGANI_CONSOLE, log_end) ||
++	    (image_start < log_end && image_start + image_bytes > PAGANI_CONSOLE) ||
++	    (dt_start < log_end && dt_start + be32(dtb + 4) > PAGANI_CONSOLE)) {
++		fail("pagani: conflicting ramoops placement", PAGANI_CONSOLE);
++	}
++	subtract(PAGANI_CONSOLE, log_end);
++#ifdef HAKIOS_PAGANI_PANEL_COPY
++	if (!pagani_splash_ok || (image_start < 0xff300000ULL && image_start + image_bytes > 0xfc800000ULL) ||
++	    (dt_start < 0xff300000ULL && dt_start + be32(dtb+4) > 0xfc800000ULL))
++		fail("pagani: conflicting splash reservation", 0xfc800000ULL);
++#endif
++#endif
+ 	say("RAM ranges", ram_count);
+ 	say("reserved regions", reserved_count);
++#ifndef HAKIOS_PAGANI_RETURN_TEST
+ 	map_all();
++#endif
++#ifdef HAKIOS_PAGANI_ONLY
++	volatile uint32_t *zone = (volatile uint32_t *)(uintptr_t)PAGANI_CONSOLE;
++	/* In the temporary test this is free DRAM claimed above, not a Linux
++	 * device mapping. Reconstruct the console only at the verified bottom
++	 * of the high bank, even when the previous boot left no valid header. */
++#ifdef HAKIOS_PAGANI_DSU_TEST
++	uint64_t first_high = ~0ULL;
++	for (unsigned i = 0; i < ram_count; i++) {
++		if (ram[i].base >= 0x100000000ULL && ram[i].end > ram[i].base &&
++		    ram[i].base < first_high) first_high = ram[i].base;
++	}
++	if (first_high == PAGANI_CONSOLE && pagani_rr_console && pagani_rr_size) {
++		zone[0] = 0x43474244;
++#else
++	if (zone[0] == 0x43474244 && zone[2] <= PAGANI_ZONE - 12 && zone[1] <= PAGANI_ZONE - 12) {
++#endif
++		zone[1] = zone[2] = 0;
++		pagani_log = zone;
++#ifdef PAGANI_DUAL_RAMLOG
++		if (!pagani_rr_pmsg) fail("unexpected PKX110 log layout", 0);
++		_Static_assert(PAGANI_SECOND_BYTES + PAGE <= 0x200000, "pmsg range");
++		pagani_second = (volatile uint32_t *)(uintptr_t)(PAGANI_CONSOLE+PAGANI_ZONE);
++		pagani_second[1] = 0;
++		pagani_second[2] = PAGANI_SECOND_BYTES;
++		memset((void *)(uintptr_t)(PAGANI_CONSOLE+PAGANI_ZONE+12), 0, PAGANI_SECOND_BYTES);
++		pagani_second[0] = 0x43474244;
++#endif
++#ifdef HAKIOS_PAGANI_XNU_TEST
++		memset((void *)(uintptr_t)(PAGANI_CONSOLE + 12), 0, 7 * 0x9000);
++		zone[2] = 7 * 0x9000;
++		puts_("PAGANI-XNU-RAM-V1\n");
++#endif
++		puts_("HAKIOS-PAGANI OpenDuet / read-only storage\n");
++#ifdef PAGANI_TRIAL_ID
++		puts_("PAGANI-TRIAL " PAGANI_TRIAL_ID "\n");
++		puts_("PAGANI-TRIAL " PAGANI_TRIAL_ID "\n");
++		puts_("PAGANI-TRIAL " PAGANI_TRIAL_ID "\n");
++#endif
++	}
++#ifdef HAKIOS_PAGANI_XNU_TEST
++	if (!pagani_log) fail("no validated console", 0);
++#endif
++#ifdef HAKIOS_PAGANI_RETURN_TEST
++	/* Entry + DT + watchdog + reset only. No storage, USB, panel or XNU. */
++	puts_("HAKIOS-PAGANI RETURN-TEST WDT-ON PSCI-SMC\n");
++	__asm__ volatile ("dsb sy" ::: "memory");
++	duet_smc(0x84000009, 0, 0, 0);
++	for (;;) __asm__ volatile ("wfe");
++#endif
++#endif
+ 	stripe(1, 0x2060ff);
+ 	say("MMU on, page tables", tables_used);
+ 
+@@ -2533,7 +2861,9 @@
+ 	}
+ 	stripe(2, 0x20c040);
+ 	tables_build(dtb);
++#if !defined(HAKIOS_PAGANI_XNU_TEST) || defined(HAKIOS_PAGANI_DSU_TEST)
+ 	ufs_start();
++#endif
+ 	if (payload) {
+ 		uint32_t cmdline_size = 0;
+ 		const uint8_t *cmdline = payload_entry(payload, "cmdline", &cmdline_size);
+diff --git a/darwin/tools/mkimage26.py b/darwin/tools/mkimage26.py
+--- a/darwin/tools/mkimage26.py
++++ b/darwin/tools/mkimage26.py
+@@ -6,6 +6,7 @@
+ usage: [IOS=DIR] [WALLPAPER=COLOUR] [METAL=1] mkimage26.py [--min | --prune] [--metal] OUT.apfs      (IOS: the unpacked IPSW, default ios27 beside the
+                                                               repository; darwin/tools/unpack.sh)
+ 
++  --dsu   system volume for stage0dsu, read from the DSU backing file instead of a fastboot download
+   --min   only what proves the user space runs: launchd, dyld, the cache and a few programs of /bin
+           and /usr/bin; the rest of the system is left out
+   (default) the files select-system.py chooses (the rules of 16.5's image), applied to iOS 26/27
+@@ -678,6 +679,9 @@
+           f'.lproj directories, cache from {CACHE}')
+     subprocess.run([sys.executable, APFS, '-z', '-o', out[0], 'System=' + WORK], check=True)
+     if os.path.getsize(out[0]) > 0xffffffff:
++        if '--dsu' in sys.argv:
++            print('mkimage26: DSU volume only, too large for a single fastboot download')
++            return
+         if not METAL:
+             raise SystemExit('System image exceeds fastboot\'s 4 GiB - 1 download limit')
+         # (--metal: an image for the flash, which has no such limit)
+diff --git a/darwin/tools/select-system.py b/darwin/tools/select-system.py
+--- a/darwin/tools/select-system.py
++++ b/darwin/tools/select-system.py
+@@ -33,6 +33,7 @@
+     for all languages: they are how CoreFoundation knows which languages a bundle has, and
+     without them every string comes out as its key.
+ """
++import os
+ import re
+ import stat
+ import sys
+@@ -104,6 +105,10 @@
+ # instead: a core and a half of the two kept busy for nothing, the phone at 85 C (logs of 25.11).
+ AUDIO = ('Library/Audio/Plug-Ins/', 'Library/Audio/Tunings/',
+          'System/Library/Audio/UISounds/', 'System/Library/Audio/Plug-Ins/HAL/AirPlayHalogen.driver/')
++if os.environ.get('PAGANI_HEADSETS') == '1':
++    AUDIO += ('System/Library/Audio/Plug-Ins/HAL/BTAudioHALPlugin.driver/',
++              'System/Library/Audio/Plug-Ins/HAL/usbaudiodxpc.driver/',
++              'System/Library/Audio/Plug-Ins/usbaudio.bundle/')
+ SKIP_AUDIO = ('System/Library/Audio/UISounds/nano/',)
+ KEEP_LANG = ('en', 'Base', 'English', 'en_US', 'en_GB')
+ 
+diff --git a/tools/devicetree.py b/tools/devicetree.py
+--- a/tools/devicetree.py
++++ b/tools/devicetree.py
+@@ -335,6 +335,10 @@
+                 platform.update(gic_dist=reg[0], gic_redist=reg[2])
+             elif len(reg) >= 8:                 # two
+                 platform.update(gic_dist=reg[0] << 32 | reg[1], gic_redist=reg[4] << 32 | reg[5])
++            stride = cells(node.props.get('redistributor-stride'))
++            if len(stride) == 2 and len(reg) in (4, 8):
++                platform['gic_redist_stride'] = stride[0] << 32 | stride[1]
++                platform['gic_redist_size'] = reg[3] if len(reg) == 4 else reg[6] << 32 | reg[7]
+         if re.fullmatch(r'cpu@[0-9a-fA-F]+', node.name) and 'enable-method' in node.props:
+             reg = cells(node.props.get('reg'))
+             capacity = cells(node.props.get('capacity-dmips-mhz'))
+@@ -369,7 +373,9 @@
+             soc.setdefault('clocks', {})['dispcc'] = unit_address(node)
+         if any(re.fullmatch(r'qcom,.*-gcc(-.*)?|qcom,gcc-.*', c) for c in compatible) and unit_address(node):
+             soc.setdefault('clocks', {})['gcc'] = unit_address(node)
+-        if any(re.fullmatch(r'qcom,.*-pinctrl|qcom,.*-tlmm', c) for c in compatible) and 'gpio-controller' in node.props:
++        if (any(re.fullmatch(r'qcom,.*-pinctrl|qcom,.*-tlmm', c) for c in compatible)
++                and 'gpio-controller' in node.props and 'qcom,msm-cdc-pinctrl' not in compatible
++                and 'qcom,lpi-pinctrl' not in compatible):
+             reg = cells(node.props.get('reg'))
+             tiles = [name for name in strings(node.props.get('reg-names')) if name in ('north', 'south', 'east', 'west', 'center')]
+             if tiles:
+@@ -381,7 +387,9 @@
+                 base, size = (reg[0], reg[1]) if len(reg) == 2 else (reg[0] << 32 | reg[1], reg[2] << 32 | reg[3])
+                 # the vendor's trees give the whole 16 MiB block, in which the pins begin 1 MiB in; Linux's
+                 # give the pins themselves
+-                soc['pins'] = {'tlmm': base + 0x100000 if size >= 0x1000000 else base}
++                # sun-tlmm has a 0x202000 window including the 1 MiB prefix.
++                has_prefix = size >= 0x1000000 or ('qcom,sun-tlmm' in compatible and base == 0xf000000)
++                soc['pins'] = {'tlmm': base + 0x100000 if has_prefix else base}
+         # the SMMU of everything but the GPU: the vendor names it, Linux's is the iommu that is not Adreno's
+         if unit_address(node) and (re.fullmatch(r'apps-smmu@[0-9a-fA-F]+', node.name) or 'apps_smmu' in node.labels or (
+                 node.name.startswith('iommu@') and any(re.fullmatch(r'qcom,(.*-)?smmu-500|arm,mmu-500', c) for c in compatible)
+diff --git a/arch/arm64/boot/src/pagani.h b/arch/arm64/boot/src/pagani.h
+new file mode 100644
+--- /dev/null
++++ b/arch/arm64/boot/src/pagani.h
+@@ -0,0 +1,35 @@
++/* PKX110 only. MPIDRs from the live CPU nodes, in logical CPU order.
++ * Aff2 changes at CPU6. A flat shift would target two nonexistent CPUs. */
++#ifndef HAKIOS_PAGANI_H
++#define HAKIOS_PAGANI_H
++
++static const uint32_t pagani_cpus[8] = {
++	0x00000, 0x00100, 0x00200, 0x00300, 0x00400, 0x00500, 0x10000, 0x10100
++};
++
++static int
++pagani_cpu_index(uint64_t mpidr)
++{
++	for (int i = 0; i < 8; i++) {
++		if (mpidr == pagani_cpus[i]) {
++			return i;
++		}
++	}
++	return -1;
++}
++
++/* The address alone is shared by other SM8750 phones. Require the panel
++ * geometry and a sufficient backing buffer as well. These checks reject
++ * mismatches but cannot prove board identity. */
++static int
++pagani_screen(uint64_t base, uint32_t width, uint32_t height, uint32_t pitch, uint64_t bytes)
++{
++	/*
++	 * The Android logical size is 1080x2344, while the ABL left a native
++	 * 1216x2640 scanout in the splash reservation.  OpenDuet and the loader
++	 * must use the latter so each row advances by the physical scanout width.
++	 */
++	return base == 0xfc800000ULL && width == 1216 && height == 2640 &&
++	    pitch == 1216 && bytes >= 0xc3f000ULL && bytes <= 0x2b00000ULL;
++}
++#endif
+diff --git a/arch/arm64/boot/dts/pagani/board.dts b/arch/arm64/boot/dts/pagani/board.dts
+new file mode 100644
+--- /dev/null
++++ b/arch/arm64/boot/dts/pagani/board.dts
+@@ -0,0 +1,28 @@
++/dts-v1/;
++
++/ {
++    name = "pagani";
++    description = "OnePlus 13T (PKX110)";
++    soc = "sm8750";
++    features = <>;
++
++    // AA594 P 7 A0020. DCS parameters from the active panel, disabled at startup.
++    backlight {
++        type = "dcs";
++        panel-mode = "command";
++        min = <1>;
++        max = <4094>;
++        bytes = <2>;
++        byte-order = "msb-first";
++    };
++    loader {
++        // Candidate from cont_splash_region, not a measured EFI GOP address.
++        fb-base = <0xfc800000>;
++    };
++    boot {
++        // Verified read-only with fastboot getvar product on the target phone.
++        fastboot-product = "sun";
++        cpus = <1>;
++        bootargs = "gpu=0", "metal=0", "ufs=0", "ufs_write=0", "ufs_native=0", "rtc=0", "backlight=0", "touchscreen=0";
++    };
++};
+diff --git a/arch/arm64/boot/dts/pagani/soc.dtsi b/arch/arm64/boot/dts/pagani/soc.dtsi
+new file mode 100644
+--- /dev/null
++++ b/arch/arm64/boot/dts/pagani/soc.dtsi
+@@ -0,0 +1,47 @@
++/dts-v1/;
++
++/ {
++    name = "sm8750";
++    description = "Qualcomm Snapdragon 8 Elite (sun)";
++    clocks {
++        gcc = <0x00100000>;
++        gcc-disp-ahb-cbcr = <0x27004>; // gcc-sun.c fourth always-on clock
++        dispcc = <0x0af00000>;
++        dispcc-mdss-gdscr = <0x9000>; // disp_cc_mdss_core_gdsc.gdscr
++        dispcc-mdss-ahb-cbcr = <0x80b0>; // disp_cc_mdss_ahb_clk.halt_reg
++    };
++    display {
++        dsi0 = <0x0ae94000>;
++        intf1 = <0x0ae36000>;
++    };
++    pins {
++        tlmm = <0x0f100000>; // sun.dtsi pinctrl@f000000 + pinctrl-sun.c REG_BASE
++    };
++    spmi {
++        core = <0x0c400000>;
++        cnfg = <0x0c42d000>;
++        observer = <0x0c440000>;
++        ee = <0>;
++        channels = <0x0c500000>;
++    };
++    smmu {
++        apps = <0x15000000>;
++    };
++    thermal {
++        tsens = <0x0c228000 0x0c229000 0x0c22a000 0x0c22b000>;
++    };
++    platform {
++        // Loader mapping from the SM8750 dada port, not hardware tested here.
++        io-base = <0x00400000>;
++        io-size = <0x3fc00000>;
++        psci = "smc";
++        gic-dist = <0x16000000>;
++        gic-redist = <0x16080000>;
++        gic-redist-size = <0x200000>;
++        gic-redist-stride = <0x40000>;
++        ufs = <0x01d84000>;
++        cores = <8>;
++        core-shift = <8>;
++        small-cores = <0x3f>;
++    };
++};
