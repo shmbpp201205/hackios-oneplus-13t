@@ -1,0 +1,15 @@
+{
+  "file": "xnu-pagani-a830.unstripped",
+  "sha256": "5e472d7d2c4204cf9090af27f27f5ab043b0d5985b80017be4245c89fe7116cf",
+  "bytes": 22092112,
+  "translation_units": 40,
+  "gpu_power_up": true,
+  "kernel_sha256": "82a8b9012490f9b9c01eef2c838a49250f347736098f0e3882b8164ced25af44",
+  "keys": true,
+  "cx_probe": true,
+  "max_stage": 23,
+  "gmu_probe": true,
+  "hfi_probe": true,
+  "gx_profile": "adaptive",
+  "requires_cold_reset": true
+}

@@ -1,0 +1,21 @@
+name: Source checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install freestanding build tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm
+      - name: Validate published source
+        run: python3 tools/source_audit.py
+      - name: Host regression suite
+        run: bash tests/host.sh
+      - name: Build OpenDuet component from source
+        run: python3 tools/build_source.py shim --work "$RUNNER_TEMP/pagani-shim"

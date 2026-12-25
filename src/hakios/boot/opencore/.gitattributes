@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# Source publication keeps the manifest identical across operating systems.
+*.bat text eol=lf

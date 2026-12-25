@@ -1,3 +1,46 @@
+diff --git a/arch/arm64/boot/src/window.c b/arch/arm64/boot/src/window.c
+--- a/arch/arm64/boot/src/window.c
++++ b/arch/arm64/boot/src/window.c
+@@ -97,6 +97,21 @@
+ 		}
+ 	}
+ 	print("largest free block %x size %x\n", best_base, best_size);
++#if defined(HAKIOS_PAGANI_DRAM)
++	/* One contiguous EfiConventionalMemory extent only. Neither force
++	 * an address nor add discontiguous banks. All GPU PAs are 36-bit. */
++	if (pi->forced_base || !best_size || best_base >= (1ULL << 36) ||
++	    best_size > (1ULL << 36) - best_base) {
++		print("PKX110: unexpected DRAM range, not started\n");
++		return 0;
++	}
++#ifndef HAKIOS_QEMU_RAMFB
++	if (best_base != 0x8c0000000ULL || best_size > 0x33e000000ULL) {
++		print("PKX110: unfamiliar firmware RAM layout, not started\n");
++		return 0;
++	}
++#endif
++#endif
+ 	if (pi->forced_base != 0 && (pi->forced_base & (BASE_ALIGN - 1)) != 0) {
+ 		/* (the kernel maps its memory in blocks of that size from its base: a base between two is none it can take) */
+ 		print("physbase %x is not a multiple of %x: not taken\n", pi->forced_base, (uint64_t)BASE_ALIGN);
+diff --git a/arch/arm64/boot/src/conventions.h b/arch/arm64/boot/src/conventions.h
+--- a/arch/arm64/boot/src/conventions.h
++++ b/arch/arm64/boot/src/conventions.h
+@@ -15,7 +15,14 @@
+ #define KERNEL_VIRT_BASE    0xFFFFFFF004000000ULL /* boot_args.virtBase */
+ #define KERNEL_LINK_OFFSET  0x03000000ULL         /* kernel text sits 48 MB above the base */
+ #define BASE_ALIGN          0x02000000ULL         /* 32 MB: L2 block size with 16K pages */
++#if defined(HAKIOS_PAGANI_DRAM)
++#if !defined(HAKIOS_PAGANI_DSU_TEST) && !defined(HAKIOS_QEMU_RAMFB)
++#error The enlarged window requires the paired PKX110 RAM test kernel
++#endif
++#define MAX_MEM_SIZE        (13ULL << 30)        /* ceiling only, paired 40-page bootstrap */
++#else
+ #define MAX_MEM_SIZE        0x1F0000000ULL        /* 7.75 GB; the kernel's bootstrap page tables cover 8 */
++#endif
+ /*
+  * A root image too big for the payload area is placed here, at a fixed
+  * offset inside the kernel's memory window, once; it then survives any
 diff --git a/arch/arm64/boot/loader.c b/arch/arm64/boot/loader.c
 --- a/arch/arm64/boot/loader.c
 +++ b/arch/arm64/boot/loader.c
@@ -176,7 +219,7 @@ diff --git a/arch/arm64/boot/src/dsu_write.c b/arch/arm64/boot/src/dsu_write.c
 diff --git a/arch/arm64/boot/src/logstore.c b/arch/arm64/boot/src/logstore.c
 --- a/arch/arm64/boot/src/logstore.c
 +++ b/arch/arm64/boot/src/logstore.c
-@@ -103,9 +103,338 @@
+@@ -103,9 +103,399 @@
  static void hc_print_state(const char *when);
  static void hc_take_back(const char *when);
  
@@ -207,6 +250,28 @@ diff --git a/arch/arm64/boot/src/logstore.c b/arch/arm64/boot/src/logstore.c
 +#ifdef HAKIOS_PAGANI_TEXTURE
 +#ifdef HAKIOS_PAGANI_PACE
 +#ifdef HAKIOS_PAGANI_BLUR
++#ifdef HAKIOS_PAGANI_WALL
++#ifdef HAKIOS_PAGANI_GRID
++#ifdef HAKIOS_PAGANI_ART
++#ifdef HAKIOS_PAGANI_INTERACTION
++	/* Keep first-use/gesture coverage independent of exits and VM samples.
++	 * Fault attribution has its own slot; optional stack detail cannot
++	 * consume it, even if it arrives before the final timing summaries. */
++	if (HAS("PKX-ART cold ") || HAS("PKX-ART starts ") || HAS("PKX-ART unlock")) return 30;
++	if (HAS("PKX-ART fault ")) return 31;
++#endif
++#ifdef HAKIOS_PAGANI_BACKING
++	if (HAS("PKX-FX work bo ")) return 29;
++#endif
++	if (HAS(" checks, ")) return 27;
++	if (HAS("PKX-ART tiles ") || HAS("PKX-ART warm ")) return 26;
++	if (HAS("PKX-ART fault ") || HAS("PKX-ART stack ") || HAS("PKX-ART image ")) return 28;
++	if (HAS("PKX-ART ")) return 25;
++#endif
++	if (HAS("PKX-FX source ") || HAS("PKX-FX warning ") || HAS("PKX-FX work ")) return 24;
++#endif
++	if (HAS("PKX-WALL ")) return 23;
++#endif
 +	if (HAS("PKX-FX ")) return 21;
 +	if (HAS("PKX-CHART ") || HAS("PKX-CARD ") || HAS("PKX-BAND ")) return 22;
 +#endif
@@ -294,7 +359,46 @@ diff --git a/arch/arm64/boot/src/logstore.c b/arch/arm64/boot/src/logstore.c
 +#ifdef HAKIOS_PAGANI_TEXTURE
 +#ifdef HAKIOS_PAGANI_PACE
 +#ifdef HAKIOS_PAGANI_BLUR
++#ifdef HAKIOS_PAGANI_WALL
++#ifdef HAKIOS_PAGANI_GRID
++		/* Keep warnings separate from the final frame and health counters. */
++#ifdef HAKIOS_PAGANI_ART
++#ifdef HAKIOS_PAGANI_BACKING
++#ifdef HAKIOS_PAGANI_CHAIN
++		/* This run observes Home, not the Settings stack. Keep the full
++		 * stage budget and limit the nonessential stack detail instead. */
++#ifdef HAKIOS_PAGANI_INTERACTION
++		/* Reassign optional stack and 355 bytes of stage banners. Preserve
++		 * all exit, lifecycle, memory, reset and UI heartbeat budgets. */
++		unsigned remaining[] = {2780,285,177,805,735,95,345,706,130,196,700,755,0,230,0,240,762,0,0,0,0,967,854,1160,63,516,205,42,0,205,430,85};
++#else
++		unsigned remaining[] = {2780,285,177,1160,735,95,345,706,130,196,700,755,0,230,0,240,762,0,0,0,0,967,854,1160,63,516,205,42,160,205};
++#endif
++#else
++		/* Redirect unused stage banners to BO milestones. The log stays
++		 * below the same 13500-byte ceiling even if every group fills. */
++#ifdef HAKIOS_PAGANI_INTERACTION
++		unsigned remaining[] = {2780,285,177,660,735,95,345,706,130,196,700,755,0,230,0,240,762,0,0,0,0,967,854,1160,63,580,205,42,0,286,430,85};
++#else
++		unsigned remaining[] = {2780,285,177,810,735,95,345,706,130,196,700,755,0,230,0,240,762,0,0,0,0,967,854,1160,63,580,205,42,365,286};
++#endif
++#endif
++#else
++#ifdef HAKIOS_PAGANI_INTERACTION
++		unsigned remaining[] = {2780,285,177,1010,735,95,345,706,130,196,700,755,0,230,0,240,762,0,0,0,0,967,854,1160,63,516,205,42,0,0,430,85};
++#else
++		unsigned remaining[] = {2780,285,177,1160,735,95,345,706,130,196,700,755,0,230,0,240,762,0,0,0,0,967,854,1160,63,516,205,42,365};
++#endif
++#endif
++#else
++		unsigned remaining[] = {2850,285,210,1320,735,106,370,760,130,196,710,850,0,230,0,310,790,0,0,0,0,980,920,1160,480};
++#endif
++#else
++		unsigned remaining[] = {2850,285,210,1370,735,106,370,920,130,196,710,850,0,230,0,340,790,0,0,0,0,980,920,1160};
++#endif
++#else
 +		unsigned remaining[] = {2850,285,238,1370,815,106,370,1250,130,196,710,1160,0,230,0,340,735,0,0,0,0,1140,1050};
++#endif
 +#else
 +		unsigned remaining[] = {2840,290,265,1425,840,145,370,1500,310,240,710,1420,315,235,75,345,735,186,265,335,149};
 +#endif
@@ -515,7 +619,7 @@ diff --git a/arch/arm64/boot/src/logstore.c b/arch/arm64/boot/src/logstore.c
  	efi_block_io *bio = find_log_partition();
  
  
-@@ -168,6 +497,7 @@
+@@ -168,6 +558,7 @@
  	print("log: %d bytes written to logdump (%x), flushed (%x), read back %s (%x)\n", len, ws, fs,
  	    EFI_ERROR(ws) ? "not tried" : EFI_ERROR(fs) ? "not tried: the flush FAILED" : same ? "the same" : "DIFFERENT", rs);
  	compose_logs(klog, klog_len);

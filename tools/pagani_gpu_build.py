@@ -26,6 +26,11 @@ keys="--keys-cx" in sys.argv
 gmu="--gmu" in sys.argv
 hfi="--hfi" in sys.argv
 gx=pagani_gx.profile_arg(sys.argv)
+if gx=="prefetch":
+    raise ValueError("prefetch uses the existing --gx=cadence kernel")
+cold_start="--cold-start" in sys.argv
+if cold_start and gx!="response":
+    raise ValueError("--cold-start requires --gx=response")
 if gx and not hfi: raise ValueError("GX requires --hfi")
 if hfi and not gmu: raise ValueError("--hfi requires --gmu")
 if gmu and not keys: raise ValueError("--gmu requires --keys-cx")
@@ -39,7 +44,12 @@ if language: report=report.parent/"language"
 if keys: report=report.parent/"keys-cx"
 if gmu: report=report.parent/"gmu"
 if hfi: report=report.parent/"hfi"
-if gx: report=report.parent/("gx-"+gx)
+if gx: report=report.parent/("gx-"+gx+("-cold" if cold_start else ""))
+dual128="--dual128" in sys.argv
+if dual128:
+    if gx!="adaptive": raise ValueError("dual128 requires --gx=adaptive")
+    report=report.with_name("gx-adaptive-dual128")
+    if os.getenv("PKX_STAGE") in ("latency","fair","account","queue","deadline","gallery","early","stride","handoff","relay","frames","flow","signal","pulse","tempo","glide","dawn"): report=report.with_name("gx-adaptive-"+os.environ["PKX_STAGE"])
 report.mkdir(exist_ok=True,parents=True)
 out=Path(tempfile.mkdtemp(prefix="sm8750-",dir="/tmp/ios27-24B119"))
 tree=out/"files"
@@ -279,11 +289,213 @@ if gx in pagani_gx.PERF:
     pagani_pace.configure(root,tree,out,replace_once,pagani_gx.PERF[gx])
     if gx in pagani_gx.BLUR:
         pagani_pace.chart(root,tree,out,replace_once)
+    if gx=="fast" or gx in pagani_gx.SCAN:
+        replace_once(tree/"pagani_touch.c","uint64_t due=began+94000000;","uint64_t due=began+55000000;")
+    if gx in pagani_gx.SCAN:
+        pagani_pace.panel(root,tree,out,replace_once)
+    if gx in pagani_gx.WALL:
+        pagani_pace.wallpaper(root,tree,out,replace_once)
+    if gx in pagani_gx.MOTION:
+        import pagani_motion
+        pagani_motion.configure(root,tree,out,replace_once)
+        if gx in pagani_gx.QUIET:
+            pagani_motion.quiet(root,tree,out,replace_once)
+        if gx in pagani_gx.DOCK:
+            pagani_motion.dock(root,tree,out,replace_once)
+        if gx in pagani_gx.TRACK:
+            pagani_motion.follow(root,tree,out,replace_once)
+        if gx in pagani_gx.DAWN:
+            pagani_motion.dawn(root,tree,out,replace_once)
+        if gx in pagani_gx.LOAD:
+            pagani_motion.load(tree,replace_once)
+        if gx in pagani_gx.RECOVER:
+            pagani_motion.recover(tree,replace_once)
+        if gx in pagani_gx.TEMPERATURES:
+            pagani_motion.temperatures(tree,replace_once)
+        if gx in pagani_gx.REPEAT:
+            pagani_motion.repeat(root,tree,out,replace_once)
+        if gx in pagani_gx.PULSE:
+            pagani_motion.pulse(root,tree,out,replace_once)
+        if gx in pagani_gx.HANDS_ON:
+            pagani_motion.interactive(tree,replace_once,gx in pagani_gx.MANUAL)
+        if gx in pagani_gx.FIRST_WINDOW:
+            pagani_motion.first_window(tree,replace_once)
+        if gx in pagani_gx.EARLY_WINDOW:
+            replace_once(tree/"iokit/Kernel/MiniIOMobileFramebuffer.cpp",
+                         '#define PKX_FIRST_WINDOW 1',
+                         '#define PKX_FIRST_WINDOW 1\n#define PKX_EARLY_WINDOW 1')
+        if gx in pagani_gx.PANEL_CLOCK:
+            pagani_motion.panel_clock(root,tree,out,replace_once)
+        if gx in pagani_gx.RESERVE_RESULTS:
+            pagani_motion.limit_poster_notes(tree,replace_once)
+        if gx in pagani_gx.CONTROL_TEST:
+            import pagani_controls
+            pagani_controls.configure(root,tree,out,replace_once)
+            if gx in pagani_gx.PULL_TIMING:
+                pagani_controls.timing(tree,replace_once)
+        if gx in pagani_gx.LIVE:
+            pagani_motion.live(tree,replace_once)
+        if gx in pagani_gx.LONG_SAMPLES:
+            pagani_motion.sample_home(tree,replace_once)
+        if gx in pagani_gx.NAV_PROBE:
+            pagani_motion.navbar(root,tree,out,replace_once)
+        if gx in pagani_gx.NARROW:
+            pagani_motion.narrow(tree,replace_once,gx in pagani_gx.NAV_PROBE,
+                                 gx in pagani_gx.WAKE_LEAD,gx in pagani_gx.CPU_TIMING,
+                                 gx in pagani_gx.LINE_RESAMPLE,gx in pagani_gx.STAGE_COUNT)
+        if gx in pagani_gx.WAIT_SAMPLE | pagani_gx.LIVE_WAIT:
+            import pagani_wait
+            pagani_wait.configure(root,tree,out,replace_once,gx in pagani_gx.LIVE_WAIT)
+        if gx in pagani_gx.RETIRE_SAMPLE | pagani_gx.LIVE_CHIP:
+            import pagani_retire
+            pagani_retire.configure(root,tree,out,replace_once,gx in pagani_gx.LIVE_CHIP)
+        if gx in pagani_gx.SLICE_SAMPLE:
+            import pagani_slices
+            pagani_slices.dock_log(tree,replace_once)
+        if gx in pagani_gx.LIVE_LOG:
+            import pagani_transfer
+            pagani_transfer.reserve(tree,replace_once)
+        if gx in pagani_gx.COPY_PROBE:
+            import pagani_transfer
+            pagani_transfer.configure(root,tree,out,replace_once,gx in pagani_gx.COPY_ADAPTIVE,
+                                      gx in pagani_gx.COPY_LAB)
+        if gx in pagani_gx.FLICK:
+            import pagani_flick
+            pagani_flick.configure(root,tree,out,replace_once)
+            if gx in pagani_gx.TURN:
+                pagani_flick.turn(root,tree,out,replace_once,stress=gx in pagani_gx.GRID)
+            if gx in pagani_gx.STUDIO:
+                pagani_flick.studio(root,tree,out,replace_once)
+            if gx in pagani_gx.WITNESS:
+                pagani_flick.witness(tree,replace_once)
+            if gx in pagani_gx.LAUNCH_ONLY:
+                pagani_flick.launch_only(tree,replace_once)
+            if gx in pagani_gx.FIRST_PAGE:
+                pagani_flick.first_page(root,tree,out,replace_once)
+            if gx in pagani_gx.NEAR_TILE:
+                pagani_flick.near_tile(root,tree,out,replace_once)
+            if gx in pagani_gx.LAUNCH_SAMPLE | pagani_gx.FIRST_PAGE_DIAG:
+                pagani_flick.measure_launch(root,tree,out,replace_once)
+            if gx in pagani_gx.FIRST_PAGE_DIAG:
+                pagani_flick.cut_early(root,tree,out,replace_once,gx in pagani_gx.FIXED_CUT,
+                                       gx in pagani_gx.CHAIN)
+    if gx in pagani_gx.RESPONSIVE:
+        import pagani_governor
+        pagani_governor.configure(root,tree,out,replace_once,startup=cold_start or gx in ("cadence","demand","adaptive"))
+        if gx in ("cadence","demand","adaptive"):
+            import pagani_cadence
+            pagani_cadence.configure(tree,replace_once)
+    if gx in ("demand","adaptive"):
+        import pagani_demand
+        pagani_demand.configure(root,board,tree,replace_once)
+    if gx=="adaptive":
+        import pagani_adaptive
+        pagani_adaptive.verify_board(root,tree,dt)
+        pagani_adaptive.patch(tree/"bsd/dev/adreno8/adreno8_hfi.c",replace_once)
+        replace_once(tree/"bsd/dev/adreno8/adreno8_hfi.c", "if (idle >= SPEED_DOWN_NS && touch_age >= (uint64_t)adreno8_touch_ms * 1000000) {",
+                     "if (adreno8_speed_now==7 || (idle >= SPEED_DOWN_NS && touch_age >= (uint64_t)adreno8_touch_ms * 1000000)) {")
+    if dual128:
+        import pagani_dual_ufs
+        pagani_dual_ufs.configure(tree/'ufs.c',replace_once)
+        if os.getenv('PKX_STAGE') in ('latency','fair','account','queue','deadline','gallery','early','stride','handoff','relay','frames','flow','signal','pulse','tempo','glide','dawn'):
+            import pagani_latency
+            pagani_latency.configure(tree,replace_once)
+            if os.getenv("PKX_STAGE")=="fair":
+                import pagani_fair
+                pagani_fair.configure(base,tree,replace_once)
+            elif os.getenv("PKX_STAGE") in ("account","queue","deadline","gallery","early","stride","handoff","relay","frames","flow","signal","pulse","tempo","glide","dawn"):
+                import pagani_account
+                pagani_account.configure(base,tree,replace_once)
+                if os.getenv("PKX_STAGE") in ("queue","deadline","gallery","early","stride","handoff","relay","frames","flow","signal","pulse","tempo","glide","dawn"):
+                    import pagani_queue
+                    pagani_queue.configure(base,tree,replace_once)
+                    if os.getenv("PKX_STAGE") in ("deadline","gallery","early","stride","handoff","relay","frames","flow","signal","pulse","tempo","glide","dawn"):
+                        import pagani_deadline
+                        pagani_deadline.configure(tree,replace_once)
+                        if os.getenv("PKX_STAGE") in ("gallery","early","stride","handoff","relay","frames","flow","signal","pulse","tempo","glide","dawn"):
+                            import pagani_gallery
+                            pagani_gallery.kernel(tree,replace_once)
+                            if os.getenv("PKX_STAGE") in ("early","stride","handoff","relay","frames","flow","signal","pulse","tempo","glide","dawn"):
+                                import pagani_early
+                                pagani_early.configure(tree,replace_once)
+                                if os.getenv("PKX_STAGE") in ("stride","handoff","relay","frames","flow","signal","pulse","tempo","glide","dawn"):
+                                    import pagani_stride
+                                    pagani_stride.configure(tree,replace_once)
+                                    if os.getenv("PKX_STAGE") in ("handoff","relay","frames","flow","signal","pulse","tempo","glide","dawn"):
+                                        import pagani_handoff
+                                        pagani_handoff.configure(tree,replace_once,relay=os.getenv("PKX_STAGE") in ("relay","frames","flow","signal","pulse","tempo","glide","dawn"))
+                                        if os.getenv("PKX_STAGE") in ("frames","flow","signal","pulse","tempo","glide","dawn"):
+                                            import pagani_frames
+                                            pagani_frames.configure(tree,replace_once)
+                                            if os.getenv("PKX_STAGE") in ("signal","pulse","tempo","glide","dawn"):
+                                                import pagani_signal
+                                                pagani_signal.configure(tree,replace_once)
+                                                if os.getenv("PKX_STAGE") in ("pulse","tempo","glide","dawn"):
+                                                    import pagani_pulse
+                                                    pagani_pulse.configure(tree,replace_once)
+                                                    if os.getenv("PKX_STAGE") in ("tempo","glide","dawn"):
+                                                        import pagani_tempo
+                                                        pagani_tempo.configure(tree,replace_once)
+                                                        if os.getenv("PKX_STAGE") in ("glide","dawn"):
+                                                            replace_once(tree/'pagani_stride_events.h','#define PKX_TEMPO 1',
+                                                                         '#define PKX_GLIDE 1\n#define PKX_TEMPO 1')
+        if os.getenv("PKX_STAGE")=="dawn":
+            include='#include "pagani_stride_events.h"'
+            for unit in ('loader_return.c','apfs_rw.c'):
+                replace_once(tree/unit,include,'#define PKX_DAWN 1\n'+include)
+    if gx=="responsepages":
+        import pagani_unlock
+        pagani_unlock.configure(root,tree,out,replace_once)
+    if gx in pagani_gx.RECLAIM:
+        import pagani_reclaim
+        pagani_reclaim.configure(root,base,tree,out,replace_once,gx in pagani_gx.WITNESS)
+        if gx in pagani_gx.MEMORY_LIVE:
+            pagani_reclaim.measure(tree,replace_once,gx in pagani_gx.LARGE_RAM)
+        if gx in pagani_gx.FIRST_PAGE_DIAG:
+            pagani_reclaim.measure(tree,replace_once,True,True)
+        if gx in pagani_gx.ALLOCATION_LAB:
+            a='         __builtin_strncmp(line,"PKX-FX work vm ",15))) return false;'
+            # The reclaim and GPU peak filters both see the same input.
+            path=tree/"loader_return.c"
+            s=path.read_text()
+            if s.count(a)!=2: raise ValueError("Unknown memory journal filters")
+            path.write_text(s.replace(a,'         __builtin_strncmp(line,"PKX-FX work bo ",15) &&\n'+a))
+    if gx in pagani_gx.LARGE_RAM:
+        import pagani_dram
+        pagani_dram.configure(base,tree,replace_once)
+    if gx in pagani_gx.RANGE_FIX:
+        import pagani_health
+        pagani_health.configure(root,tree,replace_once)
+    if gx in pagani_gx.WINDOW_RETRY:
+        replace_once(tree/"iokit/Kernel/MiniIOMobileFramebuffer.cpp",
+                     "#define PKX_LINE_PROBE 1","#define PKX_LINE_PROBE 1\n#define PKX_WINDOW_RETRY 1")
+        # The new stage added one more banner to the fixed reboot journal.
+        # Suppress only redundant success banners, retaining every failure,
+        # the hardware proof and the actual system check result.
+        replace_once(tree/"loader_return.c","    static bool keep_trace;",r'''    static bool keep_trace;
+    static const char *const duplicate_success[]={
+        "stage0dsu: 24B119 PingFangUI 61473880 and 3 localized frameworks mounted ro",
+        "stage0dsu: PKX110 4 stock Adreno firmware files verified by size",
+        "stage0dsu: PKX110 24B119 initial RAM install",
+        "stage0dsu: PKX110 Metal bundle, AIR and draw test present",
+        "stage0dsu: 24B119 MPSCore MPSImage MPSFunctions RenderBox 5 shader files mounted ro"
+    };
+    for (unsigned i=0;i<sizeof(duplicate_success)/sizeof(duplicate_success[0]);i++) {
+        const char *p=duplicate_success[i], *l=line;
+        while (*p && *p==*l) { ++p; ++l; }
+        if (!*p && (!*l || *l=='\n' || *l=='\r')) return false;
+    }''')
 def compile_one(src):
     cxx=src.suffix==".cpp"
     path=obj/("iokit/DEVELOPMENT/MiniIOMobileFramebuffer.cpo.json" if cxx else "bsd/DEVELOPMENT/adreno.o.json")
     if src.name=="loader_return.c": path=obj/"osfmk/DEVELOPMENT/loader_return.o.json"
+    if src.name=="apfs_rw.c": path=obj/"bsd/DEVELOPMENT/apfs_rw.o.json"
+    if src.name in ("apfs_w.c","apfs_vnops.c"): path=obj/("bsd/DEVELOPMENT/"+src.stem+".o.json")
+    if src.name=="ufs.c": path=obj/"bsd/DEVELOPMENT/ufs.o.json"
     if src.name=="kern_exit.c": path=obj/"bsd/DEVELOPMENT/kern_exit.o.json"
+    if src.name=="vm_pageout.c": path=obj/"osfmk/DEVELOPMENT/vm_pageout.o.json"
+    if src.name=="arm_vm_init.c": path=obj/"osfmk/DEVELOPMENT/arm_vm_init.o.json"
+    if src.name=="zalloc.c": path=obj/"osfmk/DEVELOPMENT/zalloc.o.json"
     entry=json.loads(path.read_text().strip().rstrip(","))
     a=entry["arguments"]
     a[a.index(entry["file"])]=str(src)
@@ -295,6 +507,10 @@ def compile_one(src):
             del a[n:n+2]
     a=[v for v in a if v not in ("-MD","-MMD","-MP")]
     a+=["-I"+str(tree/"bsd"),"-I"+str(base/"xnu/iokit/Kernel"),"-I"+str(board),"-ferror-limit=8"]
+    if src.name in ("apfs_w.c","apfs_vnops.c"): a+=["-I"+str(base/"xnu/bsd/miscfs/apfs")]
+    if src.name=="vm_pageout.c": a+=["-I"+str(base/"xnu/osfmk/vm")]
+    if src.name=="arm_vm_init.c": a+=["-I"+str(base/"xnu/osfmk/arm64")]
+    if src.name=="zalloc.c": a+=["-I"+str(base/"xnu/osfmk/kern")]
     if endurance: a+=["-DPAGANI_ENDURANCE=1"]
     if gx and pagani_gx.PROFILES[gx][0]>=17: a+=["-DPAGANI_GX_BATTERY=1"]
     if language and src.name=="pagani_touch.c": a+=["-DPAGANI_LANGUAGE=1"]
@@ -339,8 +555,15 @@ if any(out.glob("*.o")):
     print("External symbol candidates requiring a link check",len(missing))
     print(" ".join(name for name in missing if "annibale" in name or "adreno8" in name)[:500])
 entries=(obj/"link.filelist").read_text().splitlines()
+if (tree/"apfs_rw.c").exists(): entries.remove(str(obj/"bsd/DEVELOPMENT/apfs_rw.o"))
+for unit in ("apfs_w","apfs_vnops"):
+    if (tree/(unit+".c")).exists(): entries.remove(str(obj/("bsd/DEVELOPMENT/"+unit+".o")))
+if gx in ("demand","adaptive"): entries.remove(str(obj/"bsd/DEVELOPMENT/ufs.o"))
 if hfi: entries.remove(str(obj/"osfmk/DEVELOPMENT/loader_return.o"))
 if gx in pagani_gx.HOME: entries.remove(str(obj/"bsd/DEVELOPMENT/kern_exit.o"))
+if gx in pagani_gx.RECLAIM: entries.remove(str(obj/"osfmk/DEVELOPMENT/vm_pageout.o"))
+if gx in pagani_gx.LARGE_RAM: entries.remove(str(obj/"osfmk/DEVELOPMENT/arm_vm_init.o"))
+if gx in pagani_gx.LARGE_RAM: entries.remove(str(obj/"osfmk/DEVELOPMENT/zalloc.o"))
 if gx in pagani_gx.SYSTEM_METAL:
     entries.remove(str(obj/"iokit/DEVELOPMENT/MiniIOMobileFramebuffer.cpo"))
 for old in ("bsd/DEVELOPMENT/drivers.o","bsd/DEVELOPMENT/board.o","bsd/DEVELOPMENT/thermal.o","iokit/DEVELOPMENT/BoardGPU.cpo"):

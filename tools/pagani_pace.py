@@ -5,7 +5,7 @@ import subprocess
 
 def configure(root, tree, out, edit, profile):
     cpus, speed, depth=profile
-    if not (cpus in (2,4) and speed in (1,6) and depth in (1,2)):
+    if profile!=(4,7,2) and not (cpus in (2,3,4) and speed in (1,6) and depth in (1,2)):
         raise ValueError("Unknown performance trial")
     kit=tree/"iokit/Kernel"
     head=root/"tools/pagani_frame_timing.h"
@@ -125,6 +125,58 @@ static unsigned pkx_min_free=~0u,pkx_max_wired,pkx_min_at,pkx_tmax;''')
             say("PKX-PERF sec=%u min_free=%u at=%u max_wire=%u active=%u tsens=%u\n",
                 looks,pkx_min_free,pkx_min_at,pkx_max_wired,vm_page_active_count,pkx_tmax);
 		if (mode >= 2) {''')
+
+
+def panel(root,tree,out,edit):
+    kit=tree/"iokit/Kernel"
+    for name in ("pagani_panel.h","pagani_scan.inc"):
+        shutil.copyfile(root/"tools"/name,kit/name)
+    subprocess.run(["g++","-std=c++17","-O2","-Wall","-Wextra","-Werror",
+                    root/"tools/pagani_panel_test.cpp","-o",out/"panel-test"],check=True)
+    subprocess.run([out/"panel-test"],check=True)
+    fb=kit/"MiniIOMobileFramebuffer.cpp"
+    edit(fb,"    pkx_card_report();","    pkx_card_report();\n    pkx_end_panel();")
+    edit(fb,'extern "C" void pkx_screen_report(void);',
+         'static void pkx_end_panel();\nextern "C" void pkx_screen_report(void);')
+    anchor="static inline uint32_t\nrefreshHz(void)\n{"
+    if anchor not in fb.read_text():
+        anchor="static uint32_t\nrefreshHz(void)\n{"
+    edit(fb,anchor,'#include "pagani_scan.inc"\n'+anchor+"\n\tif (pkx_hz) return pkx_hz;")
+    edit(fb,"\tfRowBytes = vinfo.v_rowbytes;","\tfRowBytes = vinfo.v_rowbytes;\n\tif (!gScan) pkx_measure_panel();")
+
+
+def wallpaper(root,tree,out,edit):
+    kit=tree/"iokit/Kernel"
+    shutil.copyfile(root/"tools/pagani_material.h",kit/"pagani_material.h")
+    subprocess.run(["g++","-std=c++17","-O2","-Wall","-Wextra","-Werror",
+                    root/"tools/pagani_material_test.cpp","-o",out/"material-test"],check=True)
+    subprocess.run([out/"material-test"],check=True)
+    edit(tree/"loader_return.c",'"PKX-CHART ", "PKX-FX ",','"PKX-WALL ", "PKX-CHART ", "PKX-FX ",')
+    fb=kit/"MiniIOMobileFramebuffer.cpp"
+    edit(fb,'#include "pagani_scan.inc"','#define PKX_LINE_PROBE 1\n#include "pagani_scan.inc"')
+    edit(fb,'static pkx_card pkx_cards[2];',r'''#include "pagani_material.h"
+static pkx_card pkx_cards[2];
+static pkx_material_motion pkx_results[2];
+static unsigned pkx_margin_step;''')
+    edit(fb,'        if (!c->seen) continue;',r'''        if (!c->seen) continue;
+        const pkx_material_motion *z=&pkx_results[i];
+        adreno8_say("PKX-WALL move i=%u n=%u ok=%u drop=%u soft=%u,%u,%u flat=%u,%u,%u\n",i+1,
+            z->n,z->changed,z->invalid,z->soft[0],z->soft[1],z->soft[2],z->flat[0],z->flat[1],z->flat[2]);''')
+    edit(fb,'                if (sample>=98500000 && sample<=269000000 &&',r'''                static const unsigned marks[]={58,118,211};
+                if (pkx_margin_step<3 && sample>=marks[pkx_margin_step]*1000000ULL &&
+                    !strcmp(pkx_waited[0].who,"backboardd") && pkx_waited[0].fence &&
+                    !pkx_marked(s->pixels())) {
+                    pkx_margins o=pkx_background(s->pixels());
+                    ++pkx_margin_step;
+                    adreno8_say("PKX-WALL edge s=%u n=%u b=%u l=%u c=%u v=%u r=%u\n",
+                        (unsigned)(sample/1000000),o.n,o.black,o.lit,o.chroma,o.bins,o.range);
+                }
+                if (sample>=98500000 && sample<=269000000 &&''')
+    edit(fb,'                    pkx_card_sample(&pkx_cards[pkx_current],s->pixels(),sample,pkx_waited[0].fence,',
+         r'''                    const uint64_t start=pkx_cards[pkx_current].first;
+                    if (start && sample>=start+1350000 && sample<=start+4950000)
+                        pkx_motion_check(&pkx_results[pkx_current],s->pixels());
+                    pkx_card_sample(&pkx_cards[pkx_current],s->pixels(),sample,pkx_waited[0].fence,''')
 
 
 def chart(root,tree,out,edit):

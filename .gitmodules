@@ -1,0 +1,6 @@
+[submodule "external/oneplus-13t-adreno-gpu"]
+	path = external/oneplus-13t-adreno-gpu
+	url = https://github.com/shmbpp201205/oneplus-13t-adreno-gpu.git
+[submodule "external/oneplus-13t-metal-driver"]
+	path = external/oneplus-13t-metal-driver
+	url = https://github.com/shmbpp201205/oneplus-13t-metal-driver.git

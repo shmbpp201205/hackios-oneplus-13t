@@ -1,0 +1,28 @@
+/dts-v1/;
+
+/ {
+    name = "pagani";
+    description = "OnePlus 13T (PKX110)";
+    soc = "sm8750";
+    features = <>;
+
+    // AA594 P 7 A0020. DCS parameters from the active panel, disabled at startup.
+    backlight {
+        type = "dcs";
+        panel-mode = "command";
+        min = <1>;
+        max = <4094>;
+        bytes = <2>;
+        byte-order = "msb-first";
+    };
+    loader {
+        // Candidate from cont_splash_region, not a measured EFI GOP address.
+        fb-base = <0xfc800000>;
+    };
+    boot {
+        // Verified read-only with fastboot getvar product on the target phone.
+        fastboot-product = "sun";
+        cpus = <1>;
+        bootargs = "gpu=0", "metal=0", "ufs=0", "ufs_write=0", "ufs_native=0", "rtc=0", "backlight=0", "touchscreen=0";
+    };
+};

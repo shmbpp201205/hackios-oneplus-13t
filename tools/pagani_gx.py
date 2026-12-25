@@ -45,15 +45,344 @@ GRAPHICS["native"]=GRAPHICS["render"]
 PERF = {"pace":(2,1,1), "glide":(4,6,2), "async":(4,6,2), "blur":(4,6,2)}
 GRAPHICS["glide"]=GRAPHICS["pace"]
 GRAPHICS["async"]=GRAPHICS["glide"]
-BLUR={"blur"}
+PERF["fast"]=PERF["blur"]
+DESK={"desk","hands"}
+PANEL_DEMO={"vista","swipe"}
+RESPONSIVE={"adaptive","demand","prefetch","cadence","coldmanual","response","responsepages"}
+CHAIN={"adaptive","demand","prefetch","cadence","coldmanual","fir","alder","willow","response"}
+FIXED_CUT={"rush","spruce"} | CHAIN
+ALLOCATION_LAB={"adaptive","demand","prefetch","cadence","coldmanual","elm","spruce","fir","alder","response"}
+FIRST_PAGE_DIAG={"ash"} | ALLOCATION_LAB | FIXED_CUT
+FIRST_PAGE={"maple"} | FIRST_PAGE_DIAG
+RAPID_LARGE={"skylark","responsepages"}
+LARGE_RAM={"cedar"} | FIRST_PAGE | RAPID_LARGE
+MEMORY_LIVE={"linen","cedar"}
+CORE_LIVE={"ivory","chalk"} | MEMORY_LIVE
+LAUNCH_SAMPLE={"basil"}
+NEAR_TILE={"mica","jasper","coral","birch"} | LAUNCH_SAMPLE
+LAUNCH_ONLY={"flint","quartz","mica","jasper","birch"} | FIRST_PAGE
+RECLAIM={"lagoon"} | LAUNCH_ONLY | CORE_LIVE | NEAR_TILE | RAPID_LARGE
+CORE_SHADERS={"cerulean","lagoon"} | LAUNCH_ONLY | CORE_LIVE | NEAR_TILE | RAPID_LARGE
+WITNESS={"witness","pastel","fresco","ochre"} | (CORE_SHADERS-CORE_LIVE)
+STUDIO={"studio","prismatics","pigment"} | WITNESS
+GRID={"palette"} | STUDIO
+TURN={"turnaround","orbit"} | GRID
+FLICK={"flick"} | TURN
+COPY_LAB={"snow"} | FLICK
+COPY_ADAPTIVE={"winter","manualglass"} | COPY_LAB | CORE_LIVE
+COPY_PROBE={"drift"} | COPY_ADAPTIVE
+LIVE_LOG=COPY_PROBE-COPY_LAB
+LIVE_CHIP={"glacier","freedrag"} | LIVE_LOG
+LIVE_WAIT={"daybreak","finger"} | LIVE_CHIP
+LEAD_DEMO={"morning","touchstart"} | LIVE_WAIT
+SLICE_SAMPLE={"pieces"} | COPY_LAB
+RETIRE_SAMPLE={"flight","slices"} | SLICE_SAMPLE
+WAIT_SAMPLE={"phasecut"} | RETIRE_SAMPLE
+DIRECT_BINDINGS={"compact"} | WAIT_SAMPLE
+STAGE_COUNT={"planes"} | DIRECT_BINDINGS
+LINE_RESAMPLE={"reread","constants","fifo"} | STAGE_COUNT | LIVE_WAIT
+CPU_TIMING={"scope","trim","labels"} | (LINE_RESAMPLE-LIVE_WAIT)
+WAKE_LEAD={"lead"} | CPU_TIMING | LEAD_DEMO
+NARROW_DEMO={"daylight","taponly"} | LEAD_DEMO
+FOLIO={"folio","touchonly"} | NARROW_DEMO
+HOME_DEMO={"aurora","hand"} | FOLIO
+LIVE={"blue","palm"} | HOME_DEMO
+TABLE={"table","direct"} | PANEL_DEMO | LIVE
+MANUAL={"adaptive","demand","prefetch","cadence","coldmanual","hands","direct","swipe","palm","hand","touchonly","taponly","touchstart","finger","freedrag","manualglass","chalk"}
+HANDS_ON=DESK | TABLE
+BALANCED={"river","delta","brook","mist"}
+NAV_PROBE={"nav","ring","lead"}
+NARROW={"ring"} | NARROW_DEMO | WAKE_LEAD
+PULL_TIMING={"prismtime","tally","unique"} | CPU_TIMING | NAV_PROBE
+HOME_TEST={"gleam"} | PULL_TIMING
+CONTROL_TEST={"glint","mist"} | HOME_TEST
+LONG_SAMPLES=HOME_TEST | HOME_DEMO
+PANEL_CLOCK={"surf","wave","glint"} | PANEL_DEMO
+RESERVE_RESULTS={"wave"} | CONTROL_TEST | PANEL_DEMO | LIVE
+EARLY_WINDOW={"tide","brook"} | PANEL_CLOCK | RESERVE_RESULTS
+FIRST_WINDOW={"lake","ocean"} | HANDS_ON | BALANCED | EARLY_WINDOW
+TRIO={"trio","triple","ocean","delta"} | TABLE | EARLY_WINDOW
+PULSE={"pulse","chill","tempo"} | TRIO | FIRST_WINDOW
+REPEAT={"twice","double"} | PULSE
+TEMPERATURES={"calm","swift","breeze"} | REPEAT
+PAIR={"pair","twin","swift","breeze"} | (REPEAT-{"tempo"})
+SLAB={"slab","clear","calm","tempo"} | PAIR
+RECOVER=SLAB
+LOAD={"sun","beam"} | SLAB
+DAWN={"dawn","day"} | LOAD
+TRACK={"track","float","fluid","flow"} | DAWN
+HELD={"held","normal","steady","silent"} | TRACK
+DOCK={"dock","prism"} | HELD
+QUIET={"quiet","even","steady","silent","prism","fluid","flow"} | DAWN
+HINTS={"hints","split","detached"} | QUIET | DOCK
+SILK={"silk","canvas","library"} | HINTS
+GEOMETRY={"geometry","scene","nativeglass"} | SILK
+STREAM={"stream","fused"}
+LENS={"lens","generic"} | STREAM
+OWNED={"owned","culling","stock","raster","separate"} | GEOMETRY | LENS
+STILL={"still","unmerged"} | OWNED
+STAGING={"staging","offscreen","lowfamily"} | STILL
+REPLICA={"replica","subwall"} | STAGING
+RANGE_FIX={"pagesafe","renderpass","subpass"} | REPLICA
+TITANIUM={"titanium","source","cool","mirror","sleepy","subset","capture","audit","proof"} | RANGE_FIX
+IDLE={"cool","sleepy","subset","capture","audit","proof"} | RANGE_FIX
+WINDOW_RETRY={"inspect","repeat","apple","bound"} | TITANIUM
+STRIPE={"stripe","reuse","family"} | (WINDOW_RETRY - TITANIUM)
+MOTION={"pages"} | STRIPE | TITANIUM
+WALL={"wall","passes","phase"} | MOTION
+SCAN={"scan"} | WALL
+BLUR={"blur","fast"} | SCAN
+GRAPHICS["fast"]=("c662cd2d644a8310c7244885af18208f8975e8a0b117c5bffb5158390e99cfae",
+                  "8d5e865e7ddae230dd6be623239f4441454bc9355e0a80413c1599d99da697e0")
+for profile_name in SCAN:
+    PERF[profile_name]=PERF["fast"]
+    GRAPHICS[profile_name]=GRAPHICS["fast"]
+GRAPHICS["wall"]=("bf5274a9ac2b00410087465917edcb8e0decefbff233874d8d2cba574cbb9499",
+                  "08f2c987f3e7e6e525cb02318da91f2143014dcecdea79b2f445f80836e6189c")
+GRAPHICS["passes"]=GRAPHICS["wall"]
+GRAPHICS["phase"]=("2ee2761a7a3fb7aecc4e4d160ee54506d7fb1c207636e264fb0e6501f23fcaae",
+                   "af89c4e7e18b876e20b00f0101411e571b9997631662f8934f941dd15a96ec79")
+GRAPHICS["pages"]=GRAPHICS["phase"]
+GRAPHICS["stripe"]=("32a5026f082a8997beb749c0d454b9022847d09d8881abcbf3f401d9870a1739",
+                    "5bf739538a8e10bddbedd412b49b7e5e83d3b8072dac99c513bbe956bf0d92c6")
+GRAPHICS["reuse"]=("75895572d536420c1be9b53ebe5714ff54019cff1d7f2e3355e174edc3b95ae8",
+                   "fef8c4ead9635328ffb27d0f30ab2212de1ba7bb1a3244ee6f00547a4428ee5c")
+GRAPHICS["family"]=GRAPHICS["reuse"]
+GRAPHICS["apple"]=GRAPHICS["repeat"]=GRAPHICS["reuse"]
+GRAPHICS["inspect"]=("f288c820586444e342b0a57a29069c00a231e8cd9d1f67df4c9c2fda795a2789",
+                     "c91c016dc7a000a8724f86af2ad2a5f8f17f739b5acc33d0eee94d749287aa1b")
+GRAPHICS["bound"]=("a96956b911e766952c2b4cfb0d9b7f1f33558ffb270d6567929911696f9c32f3",
+                   "948e1f76596b2996f5d0b6b66cdfcfccbcdcccbd3a73851b0b69a688985100de")
+GRAPHICS["titanium"]=("c0e369b8468de5e5cd46c44709d1f3be95d58a3cd0fb3f9cdf344888fd83de6e",
+                      "8155ef80f1c1df407bc5338227cba5cd8ab905c89003214e9d259b9f8adc0f9e")
+GRAPHICS["cool"]=GRAPHICS["titanium"]
+GRAPHICS["source"]=("ff62944f1b0e2c90defc3a1329682f51d839b883aa0d0449ba7f8ef862c6e985",
+                    "8dc58b0e8f609f6773ebc86b4eadd65b2488a2d43d9c83f6e049ff085d436c4a")
+GRAPHICS["mirror"]=("3e27f5fcca699e7fd7b3f02d1d07bfccd43e0b82a48cad1932090322a2df65e8",
+                    "b259c60c53a931ccb0658a548e5f37693e1dd58b32816231c39b2998ca0e4c50")
+GRAPHICS["sleepy"]=GRAPHICS["mirror"]
+GRAPHICS["subset"]=GRAPHICS["capture"]=GRAPHICS["mirror"]
+GRAPHICS["audit"]=("ca36633503dec4d50fe4e917012e73e59f032c4cce439a69ccb84b649f0dbe81",
+                   "5a6f440af9ce6c5f974a5d04e65cf3c5b6a49c8b52150186619e6addb6d085d0")
+GRAPHICS["proof"]=GRAPHICS["audit"]
+for profile_name in RANGE_FIX:
+    GRAPHICS[profile_name]=GRAPHICS["audit"]
+for profile_name in REPLICA:
+    GRAPHICS[profile_name]=("40eba4d7f89c892ef9f57226d5d836a745e4a339345c14c7f378cb332c80aecb",
+                            "565da14b8f626247fac742e6699575424ed60a0a3cdf14995aed996d23b04de0")
+for profile_name in STAGING:
+    GRAPHICS[profile_name]=("d7a0e911429f26b9bd7950bd42bb706813b754c6647a1a2c57bfdc87b0bd869b",
+                            "40721666c888313954308aeb2c5021c93ecc99f2da8b8e757206569be81e1243")
+for profile_name in STILL:
+    GRAPHICS[profile_name]=("14d6a04357e59ebccc8d7246acb96676332d8d767314dec0dfcce324c2e8d9d7",
+                            "e8d765c49e9f920ccc8984a86e1706e94ffcd0ba12b5d46f62f04ba923e52e4a")
+for profile_name in OWNED:
+    GRAPHICS[profile_name]=("6f72290e3bf8ea3ca95fead2a52c61962bfa9b01d4211a2b58569a33d441a07c",
+                            "8c8ba03cbdbe1f76cbd6a2e7e4e43412bc25175eb085f1138fad362663246f22")
+for profile_name in GEOMETRY:
+    GRAPHICS[profile_name]=("3a53cb06ccd063f703003b91285b312f51470a95da7b1fcfe1223c1e6d1400f1",
+                            "1ac7733380bf241591d3357f6703accc3b80491f71e7f08c9279baf111b43bb2")
+for profile_name in LENS:
+    GRAPHICS[profile_name]=("0b8c718ade0ea56d3a9b59fd6f2c9f5bc20beb2684d6c2531f2cffd5b997523b",
+                            "b9aee3290a8e54c94f42793d5a5a4f68e42aa643afcc14df94161d2625bf21f8")
+for profile_name in STREAM:
+    GRAPHICS[profile_name]=("d06b1d200fd268a383f36b3689d7a4eca521c046ac0527a984be9408e1833313",
+                            "a2bf99906151b72f2d5d7a3e662b12f35d166bfc20f69c3fc6b86b07f8823882")
+for profile_name in SILK:
+    GRAPHICS[profile_name]=("ff1ff3af7ed452ed7dd475a61166a1f8679bbb9b741373149a929e7aca0d28bf",
+                            "7d60fd88fdb54645925e661c55287c39ae1f0b35e9218901b56e232e838fa6a4")
+for profile_name in HINTS:
+    GRAPHICS[profile_name]=("39e1e253ddf00d935911743d365a45055e2cdecaa4acaed8d955d30b41b05c5d",
+                            "5c66cc6c66023abdb34c6afb3f6bbcbd6a23f82a883aa1113ac371d978bf0334")
+for profile_name in HELD:
+    GRAPHICS[profile_name]=("7fa10841ab855e2c65eac099241652f516409a6fc70498241231ad6d3523f588",
+                            "6f40fade05328b3a34f2e3c9ca30bfb8505dfb5bc1dca4e1b9b84c6393a7788e")
+for profile_name in TRACK:
+    GRAPHICS[profile_name]=("c779f7be343c1ed7336d4cabbc7773326355c28c8ff4426367afda0487fe23cb",
+                            "3e377a4ede127ffc436060879c07932a0ac245d3f79cc8aa2705f73c3ec18b0c")
+for profile_name in SLAB:
+    GRAPHICS[profile_name]=("b694cc9c2cd6e57589bba22fd0c8038c4817a8c8648afd1c323f66a98536b28e",
+                            "e1718eed976f36628db4277e57a3cb35924f6b47e0b8d27ab1c69c585b324b52")
+for profile_name in PAIR:
+    GRAPHICS[profile_name]=("c44f23cbb032ccbc4f4ed927cda265200fce798fcb0dc955d0929a96e96a3705",
+                            "5d119374fa3fed0ccad0534cc83c92384c6443232377ff53b26c58480fbb3007")
+for profile_name in TRIO:
+    GRAPHICS[profile_name]=("997b932de2d6c91198607e39399889fb368f5b281829411563167e767c69d5bb",
+                            "6a681e9ca281acc705c2fcb3edac290c9bab62db125e70205d3a5e7c2cdb2146")
+for profile_name in DESK:
+    GRAPHICS[profile_name]=("62ce5ad0a0d465e0c63f150853fbad929d901493b51d89337517887024617d64",
+                            "d79af2a9d5615c16e21629a075b7f1f6cd3b2886fd8437174c248f027893db87")
+for profile_name in TABLE:
+    GRAPHICS[profile_name]=("45eb31dfd3180ea07d92432d3707c87a34d14489790a4f4a0ce29df4d17cbed6",
+                            "c27590c3dcd145abd4089a3eba300e2e211c56597be53db17a1ba4f1d39c0a99")
+GRAPHICS["tally"]=("5e07f0722fe06320737306e9c0a9460aab5b355c47d338a664e86565f29eb663",
+                   "fe5d4ce055f696ea43c298abd073622f735dc78a7a678a65b6b81445f30b5d31")
+GRAPHICS["unique"]=("435fd22728fa358ff162e784c210c6c8c181be283fb37137ce5b4455f413bf4e",
+                    "1b62315f98bd67651b7b2f34d825af50865c3745232a69a6e10779b9bd13b12e")
+GRAPHICS["nav"]=("f192c945b31351d81a5bfa7b7412e226361521eae50a5ed7fcfaaf2844f0fce9",
+                 "ade0c68a56ec045bf5637e3164b7dde417845a80115e077db3c5d4a327d5915f")
+GRAPHICS["ring"]=GRAPHICS["nav"]
+GRAPHICS["lead"]=GRAPHICS["nav"]
+GRAPHICS["scope"]=("528c802f7150b1fe8e9af74e18d57734011b27fd599ae8fa126cec6871710ebe",
+                   "4f039b72869b665517e89616bd20f91fa6c943ae2732546c73f73281e7c2ed63")
+GRAPHICS["trim"]=("e248730d0eccaff931d4ff44438f05b6637338421f70ba83437854aefccaaed6",
+                  "c2c87fba1138cd16f26a0a7108b40cdfec732794a2ee275ab5373b04d144fb85")
+GRAPHICS["labels"]=("8f069e249da3667c13b59d0645ac0fc7fc8ec7240ed37fe4445335ab6857b2a3",
+                    "706f0a520d8c810b6646e81ab62dca507bc9a90c946b0342d5875292e498eb01")
+GRAPHICS["reread"]=GRAPHICS["labels"]
+GRAPHICS["constants"]=("fa28475eae77fa4cc892b3e1cc961b01d214911a1d81feb68f8cf4a499b60fdc",
+                       "216a41ca0c120dd2b2d17e7d6d242dac734fc2ddd94dec170d6a8b858b9f108b")
+GRAPHICS["fifo"]=("f978dc77d73cece3f614970d1d7c9dbcd24e0edf2d617aa5a46a4508f634306d",
+                  "602038d4ca3534041d2a66a4902033850ef741a31dcbe3ec8ce1348db8517504")
+GRAPHICS["planes"]=("982ffe322b75c9f4667af4345114bb7b5811af302bf02e0988abcb7a2bb8efdc",
+                    "d39cccc8b18cbc85fadf29f916154a856232dbcd8d8e6ade3189285847d911e0")
+GRAPHICS["compact"]=("33af612c6bd2a12a5459f65e097b4b7feb12ef19d4575ed5cc3b9c6efb41edf0",
+                     "c18b97d42841020de609b76936d6177d723462e787e4a26726f062927fbab572")
+GRAPHICS["phasecut"]=GRAPHICS["compact"]
+GRAPHICS["flight"]=GRAPHICS["compact"]
+GRAPHICS["slices"]=("29818d02dd40c7c802775fd2bcec8a8d29c0f82e82e284987f35028bc0863041",
+                    "45704e4a25a4c71acd3b08dacabbe09b3e38ea56df70de29785fd9ab459bc2b7")
+for profile_name in SLICE_SAMPLE:
+    GRAPHICS[profile_name]=GRAPHICS["slices"]
+GRAPHICS["turnaround"]=("b9ca8a112720ee63df2ea53f102cea60bc48c342dce975e22bb069b818d6f51a",
+                       "5892df724df55d8d07311c3bc8fe6db91560682d1999d01ec19b20a36d539e18")
+GRAPHICS["orbit"]=GRAPHICS["turnaround"]
+GRAPHICS["palette"]=("d8bc92182a46e8ed8c344e99a30ab40b993ebcd5090be3d245495f14d6d09956",
+                     "649427b689d3a53cf0a2f9c8c8af5c29a9efc7915e8058b2c121a495df594669")
+GRAPHICS["studio"]=("93f6b6682d16005fd22e0f12efdfe94ddf232a79622ee026111acb9ac3656de0",
+                    "d6a32d299e142c948c40bd2008ba9649b12c1431d7ed6007dfcad90c8c41f45d")
+GRAPHICS["prismatics"]=("52041f3ae28d69a930ccad75bb9d01e44e9795db2b8a4fa46c78f43035441040",
+                        "10cd0260ef7aa8ad81f1b893c6f1d20535062047486271b3a89ac45bb391255f")
+GRAPHICS["pigment"]=("fa905c8fe4a783a3d86edff791ba3e15da6b28aaf6dc43b6c4ed5a07fc85a686",
+                     "de903036b3040f59e0e628f667c6f5d4918e2d937295f8ab0fcb015e1214059a")
+GRAPHICS["witness"]=GRAPHICS["pigment"]
+GRAPHICS["pastel"]=("cc00ecb50db74b94ceda45fb56d395cb17a13656196e7fd9813b8c64339e16b2",
+                    "06ca04fb097e3fbb366ebcea11d3a39899e83d0650251be213bf7267c920a35f")
+GRAPHICS["fresco"]=("4a5f286638e1ca32071c1805fb4e220e522f37274e8b662eeb699a1a6941c7d6",
+                    "c9715625fb62bd064890f4fbb31d7eafea59d06f83527dbd57cc39531250c461")
+GRAPHICS["ochre"]=("f224ad86e3d090eba3ca86041cc837cf39d43eb8147f4ff46e98486802cb86a7",
+                   "a2ac417122c2d08174c430a2b07c107012bcc4f501be74f534be815efd192b15")
+GRAPHICS["cerulean"]=("1d69d17d76e13476eb27b16180e83345959dbc4fbe83434249bcd971725b4253",
+                      "72270654859311c8e4a6fe938750cdd67bcd3d57c691ea3efef64d76c37e4d9d")
+GRAPHICS["lagoon"]=GRAPHICS["cerulean"]
+GRAPHICS["flint"]=GRAPHICS["cerulean"]
+GRAPHICS["quartz"]=("eab03cae74ba4000d3e4f310223205b58ba4a806de8cf11d24ad4dac2e4a179d",
+                    "94c926abd947dad870c0024b9b5e99895ce64069feac0e86328e5d2c473554a5")
+GRAPHICS["mica"]=GRAPHICS["quartz"]
+GRAPHICS["birch"]=("2bf7f4cca971c55e517cb6a06ecfbcdeb49c420451287b2ee6e86df8ac052cf8",
+                   "aea8ccae1d9234d8f14eb0477aefe8a7be77b77738e19023f6b23ae854fd3e71")
+GRAPHICS["maple"]=("46ce3ef59da2d3afd2843c084ebf130cdae52ecaef8d062962bf679c13a19b35",
+                   "45b84c910474d83e1df5a6f7e0cb567005cd80fb09d9b971ae6d8d0f531c8262")
+GRAPHICS["ash"]=("c81537bced4b8bd6fd10bf337a932941697866c868ce833ee366b644da79c297",
+                 "8c776f3a537c61c55180b3d7eece717ac40b3a3fe34680da647bb769f2111eb2")
+GRAPHICS["elm"]=("e0d0d9d4e7742b66ede32583b80bb35f2edb878be9372da87708afcff8ae63aa",
+                 "58b35e4c50a761ce93f4df78fd47fe21129572aad07c5f90ef68b99aeeb32502")
+GRAPHICS["rush"]=GRAPHICS["ash"]
+GRAPHICS["spruce"]=GRAPHICS["elm"]
+GRAPHICS["alder"]=GRAPHICS["elm"]
+GRAPHICS["willow"]=GRAPHICS["ash"]
+GRAPHICS["fir"]=("649866c3320d8e5a2154983fe5da82f72cf5b053a8576dfe47565de42f355e7e",
+                 "8a0b3b0635ecf2fdd5dcc658abdf9b5d436462b0b7b363927f463c7b323a32df")
+GRAPHICS["jasper"]=("9cb384d9ba1868f013fa5732dc0c898cb49814918529d52937165b19cde5239b",
+                    "a90aafe0b9bcfbb5965dfd3d0a8c07b1101d61577bf6bd487d1a05e65882c79a")
+GRAPHICS["coral"]=GRAPHICS["jasper"]
+GRAPHICS["basil"]=GRAPHICS["jasper"]
+for profile_name in FOLIO:
+    GRAPHICS[profile_name]=("8aade91b8522b6877efaa0bb70dcf4ea9bf6fd33a9b10a3e1b3b83014896fb1f",
+                            "44086dc18cb335701c7eb177018f98c09a2651404933874609362fdcd080427c")
+for profile_name in LIVE_CHIP:
+    GRAPHICS[profile_name]=("9e4fc0f79fd8db57a139bdd28aa62725d331f655485f4ead816d7649838d4e62",
+                            "fe261d67613231e788cdbb04a7043836a599b5afcf8a8eb34fe0eafd67eedbc9")
+for profile_name in CORE_LIVE:
+    GRAPHICS[profile_name]=("1894b66078e6910c3006337378f9f9a98d70a840e63bfea5f9a23a10ebf380fd",
+                            "c2c2dd05dae1b0e4be58f3c2df101c4289163e024ca4abd6a759446cc9c2c2ef")
+GRAPHICS["skylark"]=("4f3ce9dd305a980fc8ce4e028bfc13edd23b88fee0d230f107c044af1c162059",
+                   "a288addd10837307243b7db7e452e10cf20558d104da4e4541b62f3f43b4a2d5")
+GRAPHICS["response"]=("25c9bb2d93a0c7065c930faef78daed84ba585eefdd9294a0b88cd145f1f75ec",
+                      "caed401b8085c3c050bfef907346586cb5ab9876d0e9901a5f33ed5f61b863aa")
+GRAPHICS["cadence"]=GRAPHICS["coldmanual"]=GRAPHICS["response"]
+GRAPHICS["adaptive"]=("f1d94759c337aa5fe04018fb32d7ee3703de067ec9c3c804258ce1ade9333ee7","c0a8e480930eeb2fc9d6e7ba68415887b9cab221fe6a0fbb084ca5c6028e0239")
+GRAPHICS["demand"]=("aa73271135717bb6d739b1427b0147a44221313d8c7941f8ce67955745b9d3eb","8bdff24d1ddf59adde77d7bbf8686818297c2cd59f1d1edbfc0895366dcb00b6")
+GRAPHICS["prefetch"]=("2e4722d6bd1dc8d585ca3b580738a3e383c2a0267b4287d039d90d3c446a351a","3ea05572054efde940bf55ccdc447e7c9d63d8e4a36acd48764489b1083aa713")
+
+# The manual image uses the QEMU-tested response kernel with cold-start enabled.
+def driver_folder(name):
+    return 'gx-response-cold' if name=='coldmanual' else 'gx-'+name
+
+
+def driver_profile(name):
+    if name=="prefetch": return "cadence"
+    return 'response' if name=='coldmanual' else name
+
+
+GRAPHICS["responsepages"]=("a1327afa5846a4158172a08c12e03dd22c68095239f996d0a0db0363f354d283",
+                          "9c69190706ebfd9790d4954677411025758bb3e3b664decd7bc569a40d5d6e38")
+PERF["breeze"]=(2,6,2)
+PERF["double"]=(2,6,2)
+PERF["chill"]=(2,6,2)
+PERF["triple"]=(2,6,2)
+PERF["adaptive"]=(4,7,2)
+for profile_name in BALANCED:
+    PERF[profile_name]=(3,6,2)
 GRAPHICS["blur"]=("041a3d14915c82b44e374acc15c37811ecd772be82ffe84cd119d4b40d6be816",
                   "a72957e1f3ef343e01ac2bc31123770569f75be10868a2394bf8d448851e2b99")
 
 
 def compositor_args(name):
+    if name in TEMPERATURES: return compositor_args("hints")
+    if name in QUIET | DOCK:
+        return compositor_args("hints" if name in {"quiet","normal","silent","prism","float","flow","day","beam","clear","twin"} else "split")
+    # 24B119: capture_backdrop and create_blur_surface_internal choose
+    # their stages independently. Both have a Metal render pipeline for
+    # devices lacking imageblock dispatch. Keep iOS' own filters and samples.
+    if name in {"raster","separate","nativeglass","lens","generic","stream","canvas","library","split","detached"}:
+        flags=["metal_profile=1",
+               "caenv=CA_DISABLE_BACKDROP_COMPUTE=1",
+               "caenv=CA_DISABLE_COMPUTE_BLUR=1",
+               "caenv=CA_DISABLE_COMPUTE_DOWNSAMPLE_BLUR=1"]
+        if name in {"separate","lens","generic","stream","canvas","library","split","detached"}:
+            flags.append("caenv=CA_DISABLE_FILTER_MERGING=1")
+        if name=="detached": flags.append("caenv=CA_DISABLE_INPLACE_SHADERS=1")
+        if name in {"generic","library"}: flags.append("caenv=CA_DISABLE_PRECOMPILED_PIPELINES=1")
+        return flags
+    # Compare the Apple2 feature subset used by the Darwin 27 Renoir port.
+    # It keeps CA on the render-pipeline path without requesting tile shaders.
+    if name in {"family","apple","subset","lowfamily","stock","geometry","fused","silk","hints"}: return ["metal_profile=1"]
+    if name=="culling":
+        return ["metal_profile=1",
+                "caenv=CA_DISABLE_FILTER_MERGING=1",
+                "caenv=CA_DISABLE_HIDDEN_CULLING=1",
+                "caenv=CA_DISABLE_BACKDROP_CACHE=1",
+                "caenv=CA_DISABLE_INPLACE_SHADERS=1"]
+    if name in {"still","owned","unmerged","scene"}:
+        return (["metal_profile=1"] if name!="unmerged" else [])+[
+                "caenv=CA_DISABLE_FILTER_MERGING=1",
+                "caenv=CA_DISABLE_COMPUTE_DOWNSAMPLE_BLUR=1",
+                "caenv=CA_DISABLE_COMPUTE_CLASSIC_VAR_BLUR=1",
+                "caenv=CA_DISABLE_BACKDROP_CACHE=1"]
+    if name in {"capture","subpass","subwall","offscreen"}:
+        # Keep the original system shaders. Test explicit offscreen surfaces
+        # and QuartzCore's own fallback for devices without tile dispatch.
+        return ["metal_profile=1",
+                "caenv=CA_DISABLE_INPLACE_SHADERS=1",
+                "caenv=CA_ENABLE_MEMORYLESS=0",
+                "caenv=CA_BACKDROP_COMPUTE_AND_RENDER_FALLBACK=1",
+                "caenv=CA_DISABLE_COMPUTE_DOWNSAMPLE_BLUR=1",
+                "caenv=CA_DISABLE_COMPUTE_CLASSIC_VAR_BLUR=1"]
+    if name in {"inspect","source","proof","renderpass"}:
+        return ["caenv=CA_DISABLE_COMPUTE_DOWNSAMPLE_BLUR=1",
+                "caenv=CA_DISABLE_COMPUTE_CLASSIC_VAR_BLUR=1",
+                "caenv=CA_DISABLE_FILTER_MERGING=1"]
     # Restore the system default on Metal and change only this setting
     # between glide and async. Earlier software profiles still need it.
-    if name=="async": return []
+    if name=="async" or name in MOTION: return []
+    if name=="passes":
+        # QuartzCore 24B119. Restrict this comparison to the rendering
+        # implementation for filters. No change in display or shader assets.
+        return ["caenv=CA_DISABLE_ASYNCHRONOUS=1",
+                "caenv=CA_DISABLE_COMPUTE_DOWNSAMPLE_BLUR=1",
+                "caenv=CA_DISABLE_COMPUTE_CLASSIC_VAR_BLUR=1",
+                "caenv=CA_DISABLE_FILTER_MERGING=1"]
     return ["caenv=CA_DISABLE_ASYNCHRONOUS=1"]
 
 
@@ -631,11 +960,14 @@ static vm_offset_t zap_metadata;''')
 def cmdline(name):
     step, secure, clock, _ = PROFILES[name]
     _,speed,depth=PERF.get(name,(2,1,1))
+    # Allow the normal ARM idle instruction between interrupts. No CPU
+    # suspend, voltage, clocks, frequency ceiling or thermal policy changes.
+    wfi=int(name in IDLE)
     return [f"adreno8={step}", "adreno8_pause=0", "adreno8_keep=1", "adreno8_return=0",
             f"adreno8_secure_preflight={secure}", f"adreno8_gmuclk={clock}",
-            f"adreno8_speed={speed}", f"adreno8_inflight={depth}", "wfi=0", "wfe_mode=0"] + (
+            f"adreno8_speed={speed}", f"adreno8_inflight={depth}", f"wfi={wfi}", "wfe_mode=0"] + (
             ["gpu_irq=1"] if step>=23 else []) + (["fbwidth=1216","fbheight=2640"] if name in NATIVE else []) + (
-            ["pkx_guest=1"] if name in OFFLINE else [])
+            ["pkx_guest=1"] if name in OFFLINE else []) + (["poster_collections=1"] if name in STRIPE|TITANIUM else [])
 
 
 def board_check(dt):

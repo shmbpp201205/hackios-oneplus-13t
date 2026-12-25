@@ -18,7 +18,59 @@ build=$(mktemp -d "$PWD/metal.XXXXXXXX")
 mkdir -p "$build/src" "$build/lib/HakiosMetal.bundle"
 cp "$src"/* "$build/src/"
 cp "$user/userland/src/gfx/metal_plugin.plist" "$build/Info.plist"
-if [[ "${1:-base}" = fast ]]; then
+strategy=${1:-base}
+responsive=0
+flow=0
+if [[ $strategy = flow ]]; then flow=1; strategy=responsive; fi
+if [[ $strategy = responsive ]]; then responsive=1; strategy=budget; fi
+if [[ $strategy = responsivelive ]]; then responsive=1; strategy=budgetlive; fi
+palette=0
+user_varyings=0
+function_types=0
+icon_profile=none
+resident=
+if [[ $strategy = meter || $strategy = budget ]]; then resident=$strategy; strategy=fresco; fi
+if [[ $strategy = meterlive || $strategy = budgetlive ]]; then resident=${strategy%live}; strategy=ivory; fi
+if [[ $strategy = ochre ]]; then strategy=fresco; icon_profile=diagnostic; fi
+if [[ $strategy = fresco ]]; then strategy=studio; function_types=1; fi
+if [[ $strategy = ivory ]]; then strategy=slices; function_types=1; fi
+if [[ $strategy = prismatics ]]; then strategy=studio; user_varyings=1; fi
+if [[ $strategy = palette ]]; then strategy=slices; palette=1; fi
+if [[ $strategy = studio ]]; then strategy=slices; palette=2; fi
+if [[ "$strategy" = slices ]]; then set -- compact; fi
+variant="${1:-base}"
+flavor="$variant"
+sample="$variant"
+profile="$sample"
+if [[ "$sample" = fifo || "$sample" = planes || "$sample" = compact ]]; then sample=constants; fi
+if [[ "$sample" = tally || "$sample" = unique || "$sample" = scope || "$sample" = lean || "$sample" = labels || "$sample" = constants ]]; then flavor=trio; fi
+if [[ "$flavor" = pair || "$flavor" = trio ]]; then variant=slab; fi
+if [[ "$variant" = held || "$variant" = slab ]]; then
+    airfile="$flavor"
+    if [[ "$sample" = labels || "$sample" = constants ]]; then airfile="$sample"; sample=lean; fi
+    if [[ "$profile" = planes || "$profile" = compact ]]; then airfile="$profile"; fi
+    library="$airfile"
+    if [[ "$strategy" = slices ]]; then library=slices; fi
+    if [[ $user_varyings = 1 ]]; then library=prismatics; fi
+    if [[ $function_types = 1 ]]; then library=fresco; fi
+    if [[ -n $resident ]]; then library=$resident; fi
+    if [[ $flow = 1 && ${PKX_STAGE:-} = glide ]]; then library=glide; fi
+    cp "build/mesa/out/pkx-air-$library.dylib" "$build/lib/libannibaleair.dylib"
+    set -- lens
+elif [[ "$variant" = stream || "$variant" = hints || "$variant" = origins ]]; then
+    cp build/mesa/out/pkx-air-stream.dylib "$build/lib/libannibaleair.dylib"
+    set -- lens
+elif [[ "${1:-base}" = owned || "${1:-base}" = lens ]]; then
+    cp build/mesa/out/pkx-air-owned.dylib "$build/lib/libannibaleair.dylib"
+elif [[ "${1:-base}" = staging ]]; then
+    cp build/mesa/out/pkx-air-staging.dylib "$build/lib/libannibaleair.dylib"
+elif [[ "${1:-base}" = mirror || "${1:-base}" = audit ]]; then
+    cp build/mesa/out/pkx-air-mirror.dylib "$build/lib/libannibaleair.dylib"
+elif [[ "${1:-base}" = bound || "${1:-base}" = source ]]; then
+    cp build/mesa/out/pkx-air-bound.dylib "$build/lib/libannibaleair.dylib"
+elif [[ "${1:-base}" = reuse || "${1:-base}" = inspect ]]; then
+    cp build/mesa/out/pkx-air-reuse.dylib "$build/lib/libannibaleair.dylib"
+elif [[ "${1:-base}" = fast || "${1:-base}" = wall || "${1:-base}" = phase ]]; then
     cp build/mesa/out/pkx-air-fast.dylib "$build/lib/libannibaleair.dylib"
 else
     cp build/mesa/out/pkx-air.dylib "$build/lib/libannibaleair.dylib"
@@ -26,7 +78,14 @@ fi
 cd "$build"
 echo "$build"
 export PKX_DRIVER_MODE="${1:-base}"
+case "$PKX_DRIVER_MODE" in reuse|inspect|bound|source|mirror|audit|staging|owned|lens) PKX_DRIVER_MODE=phase;; esac
 export PKX_TOOLS="$project/tools"
+if [[ $function_types = 1 ]]; then
+    python3 -B "$PKX_TOOLS/pagani_reflection.py" metal "$build/src"
+fi
+if [[ -n $resident ]]; then
+    python3 -B "$PKX_TOOLS/pagani_resident.py" metal "$build/src"
+fi
 python3 - <<'PY'
 import re, subprocess, plistlib
 from pathlib import Path
@@ -168,10 +227,84 @@ once(r'rw_print("command buffer failed: %s\n", reason);',r'''rw_print("command b
     }''')
 src.write_text(text)
 PY
-if [[ "$PKX_DRIVER_MODE" = blur || "$PKX_DRIVER_MODE" = fast ]]; then
+if [[ "$PKX_DRIVER_MODE" = blur || "$PKX_DRIVER_MODE" = fast || "$PKX_DRIVER_MODE" = wall || "$PKX_DRIVER_MODE" = phase ]]; then
     python3 "$PKX_TOOLS/pagani_filter_trace.py" "$build/src"
+    if [[ "$PKX_DRIVER_MODE" = wall || "$PKX_DRIVER_MODE" = phase ]]; then
+        python3 "$PKX_TOOLS/pagani_render_profile.py" "$build/src"
+    fi
+    if [[ "$PKX_DRIVER_MODE" = phase ]]; then
+        python3 "$PKX_TOOLS/pagani_encode.py" "$build/src"
+    fi
+    if [[ "$PKX_DRIVER_MODE" = phase && "${1:-base}" != phase ]]; then
+        llvm-nm -gU lib/libannibaleair.dylib > air.exports
+        grep -Eq ' _rwa_pkx_refresh$' air.exports
+        if [[ "$1" = mirror || "$1" = audit || "$1" = staging || "$1" = owned || "$1" = lens ]]; then
+            grep -Eq ' _rwa_pkx_private_copy$' air.exports
+            python3 "$PKX_TOOLS/pagani_refresh.py" metal "$build/src" --bound
+            python3 "$PKX_TOOLS/pagani_mirror.py" metal "$build/src"
+            if [[ "$1" = audit || "$1" = staging || "$1" = owned || "$1" = lens ]]; then
+                python3 "$PKX_TOOLS/pagani_encoder_audit.py" "$build/src"
+            fi
+            if [[ "$1" = staging || "$1" = owned || "$1" = lens ]]; then
+                python3 "$PKX_TOOLS/pagani_staging.py" metal "$build/src"
+            fi
+            if [[ "$1" = owned || "$1" = lens ]]; then
+                grep -Eq ' _rwa_pkx_buffer_use$' air.exports
+                python3 "$PKX_TOOLS/pagani_ownership.py" metal "$build/src"
+                if [[ "$1" = lens ]]; then python3 "$PKX_TOOLS/pagani_backdrop.py" "$build/src"; fi
+                if [[ "$variant" = hints || "$variant" = origins || "$variant" = held || "$variant" = slab ]]; then
+                    python3 "$PKX_TOOLS/pagani_usage.py" "$build/src"
+                fi
+                if [[ "$variant" = held || "$variant" = slab ]]; then
+                    grep -Eq ' _rwa_pkx_retained$' air.exports
+                    python3 "$PKX_TOOLS/pagani_retained.py" metal "$build/src"
+                    if [[ "$variant" = slab ]]; then python3 "$PKX_TOOLS/pagani_slab.py" metal "$build/src"; fi
+                    if [[ "$flavor" = pair || "$flavor" = trio ]]; then
+                        python3 "$PKX_TOOLS/pagani_batch.py" metal "$build/src"
+                        if [[ "$sample" = tally ]]; then python3 "$PKX_TOOLS/pagani_submit.py" "$build/src"; fi
+                        if [[ "$sample" = unique || "$sample" = scope || "$sample" = lean ]]; then python3 "$PKX_TOOLS/pagani_submit.py" "$build/src" --unique; fi
+                        if [[ "$sample" = scope || "$sample" = lean ]]; then python3 "$PKX_TOOLS/pagani_scope.py" "$build/src"; fi
+                        if [[ "$sample" = lean ]]; then python3 "$PKX_TOOLS/pagani_stitch.py" "$build/src"; fi
+                        if [[ "$airfile" = constants || "$airfile" = planes || "$airfile" = compact ]]; then
+                            grep -Eq ' _rwa_pkx_constants$' air.exports
+                            python3 -B "$PKX_TOOLS/pagani_constants.py" metal "$build/src"
+                            if [[ "$profile" = fifo || "$profile" = planes || "$profile" = compact ]]; then python3 -B "$PKX_TOOLS/pagani_completion.py" "$build/src"; fi
+                            if [[ "$profile" = planes || "$profile" = compact ]]; then python3 -B "$PKX_TOOLS/pagani_stage.py" metal "$build/src"; fi
+                            if [[ "$profile" = compact ]]; then python3 -B "$PKX_TOOLS/pagani_compact.py" metal "$build/src"; fi
+                            if [[ "$strategy" = slices ]]; then python3 -B "$PKX_TOOLS/pagani_slices.py" metal "$build/src"; fi
+                        fi
+                    fi
+                fi
+                if [[ "$variant" = origins ]]; then python3 "$PKX_TOOLS/pagani_origins.py" "$build/src"; fi
+            fi
+        elif [[ "$1" = source ]]; then
+            python3 "$PKX_TOOLS/pagani_refresh.py" metal "$build/src" --bound
+            python3 "$PKX_TOOLS/pagani_producer.py" "$build/src"
+        else
+            python3 "$PKX_TOOLS/pagani_refresh.py" metal "$build/src" "--$1"
+        fi
+        if [[ "${1:-base}" = inspect ]]; then
+            python3 "$PKX_TOOLS/pagani_filter_sample.py" "$build/src"
+        fi
+    fi
 elif [[ "$PKX_DRIVER_MODE" != base ]]; then
     exit 2
+fi
+if [[ $palette != 0 ]]; then
+    python3 -B "$PKX_TOOLS/pagani_palette.py" "$build/src" "$palette"
+fi
+if [[ $icon_profile != none ]]; then
+    python3 -B "$PKX_TOOLS/pagani_icon_gpu.py" "$build/src" "$icon_profile"
+fi
+if [[ $responsive = 1 ]]; then
+    python3 -B "$PKX_TOOLS/pagani_qos.py" "$build/src"
+fi
+if [[ $flow = 1 ]]; then
+    if [[ ${PKX_STAGE:-} = glide ]]; then
+        grep -Eq ' _rwa_pkx_glide$' air.exports
+        grep -Eq ' _rwa_pkx_glide_seed$' air.exports
+    fi
+    python3 -B "$PKX_TOOLS/pagani_flow.py" "$build/src"
 fi
 cat > src/pkx_sdk.h <<'HEADER'
 #import <Foundation/Foundation.h>
@@ -203,4 +336,7 @@ grep -aq '/hakios/lib/libannibaleair.dylib' "$bundle"
 grep -aq 'pagani: A830 Metal' "$bundle"
 grep -aq 'Adreno (TM) 830' lib/libannibaleair.dylib
 test -z "$(grep -aFl '/annibale/lib/libannibaleair.dylib' "$bundle" || true)"
-echo "$build" > ../bin/metal-build.txt
+if [[ $responsive = 1 ]]; then
+    python3 -B "$PKX_TOOLS/pagani_driver_manifest.py" "$build"
+fi
+if [[ $flow = 0 ]]; then echo "$build" > ../bin/metal-build.txt; fi

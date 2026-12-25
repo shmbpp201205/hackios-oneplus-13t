@@ -9,7 +9,7 @@ __pycache__/
 *.dtb
 *.im4p
 
-# Local lab notes, device-bound tooling and generated material
+# Local inputs, device records and generated material
 /PKX110-iOS27-实测.md
 *.apfs
 *.dtbo
@@ -27,32 +27,15 @@ __pycache__/
 *.p12
 .env
 .env.*
-/tools/pagani_build.sh
-/tools/pagani_cache.py
-/tools/pagani_combo_qemu.py
-/tools/pagani_crash.py
-/tools/pagani_dsu.c
-/tools/pagani_firmware.py
-/tools/pagani_fonts.py
-/tools/pagani_frame.py
-/tools/pagani_gpu_overlay.py
-/tools/pagani_headsets.py
-/tools/pagani_home.m
-/tools/pagani_live_dt.py
-/tools/pagani_metal_overlay.py
-/tools/pagani_overlay.py
-/tools/pagani_overlay_qemu.py
-/tools/pagani_pack.py
-/tools/pagani_pid1.c
-/tools/pagani_preview.py
-/tools/pagani_qemu.sh
-/tools/pagani_radio_requests.py
-/tools/pagani_return.py
-/tools/pagani_setup.m
-/tools/pagani_stage.py
-/tools/pagani_trial.py
-/tools/pagani_ui.c
-/tools/pagani_unpack.py
-/tools/pagani_xnu_probe.py
-/tools/patch_pagani_config.py
-/tools/snapshot.py
+*.dylib
+*.so
+*.a
+*.exe
+*.efi
+*.obj
+*.metallib
+/src/hakios/build/
+/src/hakios/out/
+/src/hakios/arch/arm64/boot/identity.h
+/src/hakios/firmware/*
+!/src/hakios/firmware/README*
